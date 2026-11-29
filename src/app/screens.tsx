@@ -66,7 +66,11 @@ export function TalkButton({ view, actions }: { readonly view: AppView; readonly
 }
 
 /** What she is saying now (may change) is kept apart from what was finally heard. */
+/** Shown when a press ends with nothing heard: most often the button was released too soon. */
+export const HOLD_LONGER_HINT = "Kuch sunai nahi diya. Button dabaa kar rakhiye, \"Sun rahe hain…\" dikhne ke baad boliye, phir chhodiye.";
+
 export function Heard({ view }: { readonly view: AppView }) {
+  if (view.heardNothing && !view.listening) return <p className="hint" role="status">{HOLD_LONGER_HINT}</p>;
   if (!view.interim && !view.lastFinal) return null;
   return (
     <div className="heard">

@@ -126,6 +126,21 @@ describe("app wiring: recognition, playback, actions and lifecycle", () => {
     const sessions = speech.calls.filter(c => c.startsWith("start:"));
     expect(new Set(sessions).size).toBe(2);
   });
+  it("a press that ends with nothing heard asks to hold longer; the next press clears it", async () => {
+    const { runtime, speech } = makeRuntime();
+    const latest = () => speech.calls.filter(c => c.startsWith("start:")).at(-1)!.slice(6);
+    runtime.actions.pressTalk(); const first = latest();
+    runtime.actions.releaseTalk(); speech.onEvent({ type: "ended", sessionId: first }); await runtime.idle();
+    expect(runtime.view().heardNothing).toBe(true);
+    runtime.actions.pressTalk(); const second = latest();
+    expect(runtime.view().heardNothing).toBe(false);
+    speech.onEvent({ type: "ended", sessionId: first }); // a stale session cannot raise it again
+    expect(runtime.view().heardNothing).toBe(false);
+    speech.onEvent(final(second, 0, SENTENCE)); runtime.actions.releaseTalk();
+    speech.onEvent({ type: "ended", sessionId: second }); await runtime.idle();
+    expect(runtime.view().heardNothing).toBe(false);
+    expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+  });
   it("duplicate/late finals and finals during speech cannot create another command", async () => {
     const speech = new FakeSpeech(); speech.outcome = "hold";
     const { runtime } = makeRuntime({ speech }); runtime.actions.pressTalk();

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkflowState } from "../../src/contract";
 import { App, AppScreen } from "../../src/app/App";
 import type { AppActions, AppView, Caption } from "../../src/app/runtime";
-import { STATUS_TEXT, TalkButton } from "../../src/app/screens";
+import { HOLD_LONGER_HINT, STATUS_TEXT, TalkButton } from "../../src/app/screens";
 import { createWorkflow } from "../../src/workflow";
 import { makeRuntime } from "./fakes";
 
@@ -21,7 +21,7 @@ function viewFor(state: WorkflowState, patch: Partial<AppView> = {}, model: obje
     model: { ...createWorkflow(), state, ...model },
     batches: null, captions: [], interim: "", lastFinal: "", notReady: [], simulation: "none",
     listening: false, speaking: false, lastError: null,
-    capabilities: { recognition: true, synthesis: true, hindiVoices: [] }, voiceURI: null, reducedFunction: false,
+    capabilities: { recognition: true, synthesis: true, hindiVoices: [] }, voiceURI: null, reducedFunction: false, heardNothing: false,
     ...patch,
   };
 }
@@ -69,6 +69,13 @@ describe("screens: captions and what was heard", () => {
     const out = html(viewFor("READBACK", { captions: [{ replyId: "readback", values: {}, text: "[dev] readback pieces=20", developerFallback: true }] }));
     expect(out).toContain("DEV · not spoken");
     expect(out).toContain('class="caption dev"');
+  });
+
+  it("heard: a press that heard nothing shows the hold-longer hint, but not while listening again", () => {
+    const hint = HOLD_LONGER_HINT.replace(/"/g, "&quot;");
+    expect(html(viewFor("IDLE", { heardNothing: true }))).toContain(hint);
+    expect(html(viewFor("LISTENING", { heardNothing: true, listening: true }))).not.toContain(hint);
+    expect(html(viewFor("IDLE"))).not.toContain(hint);
   });
 
   it("heard: interim text and the final text are shown apart", () => {

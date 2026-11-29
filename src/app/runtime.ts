@@ -48,6 +48,8 @@ export interface AppView {
   readonly capabilities: SpeechCapabilities;
   readonly voiceURI: string | null;
   readonly reducedFunction: boolean;
+  /** The last press ended with nothing heard: released before listening began, or silence. */
+  readonly heardNothing: boolean;
   /** Set when a step failed for a reason other than an unbuilt lane. */
   readonly lastError: string | null;
 }
@@ -121,6 +123,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     model: createWorkflow(), batches: null, captions: [], interim: "", lastFinal: "", notReady: [],
     simulation: "none", listening: false, speaking: false, lastError: null,
     capabilities: { recognition: false, synthesis: false, hindiVoices: [] }, voiceURI: null, reducedFunction: false,
+    heardNothing: false,
   };
   const listeners = new Set<(view: AppView) => void>();
   const queue: WorkflowEvent[] = [];
@@ -131,6 +134,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   /** Each turn that replaces the captions gets a new number; older turns' speech is dropped. */
   let turn = 0;
   let activeSession: string | null = null;
+  /** Whether the active listening session delivered any final text. */
+  let sessionHeard = false;
   let recognitionSequence = 0;
   const consumedFinals = new Set<string>();
   let unsubscribeStore: Unsubscribe | undefined;
@@ -325,13 +330,17 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         const t = event.transcript, key = `${t.sessionId}#${t.segmentId}`;
         if (t.sessionId !== activeSession || consumedFinals.has(key)) return;
         consumedFinals.add(key);
+        sessionHeard = true;
         if (view.speaking) return; // output can never become input, including a late final
         update({ lastFinal: t.text, interim: "" });
         dispatch({ type: "final_transcript", transcript: t });
         return;
       }
       case "ended":
-        if (event.sessionId === activeSession) { activeSession = null; update({ listening: false, interim: "" }); }
+        if (event.sessionId === activeSession) {
+          activeSession = null;
+          update({ listening: false, interim: "", heardNothing: !sessionHeard && !view.speaking });
+        }
         return;
       case "error":
         update({ lastError: event.message });
@@ -356,7 +365,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     if (disposed || blocked()) return; // listen may trigger a fresh readback/reload
     const sessionId = `app-speech-${++recognitionSequence}`;
     activeSession = sessionId;
-    update({ listening: true, interim: "", lastFinal: "" });
+    sessionHeard = false;
+    update({ listening: true, interim: "", lastFinal: "", heardNothing: false });
     try { ports.speech.start(sessionId); }
     catch (cause) { activeSession = null; handleSpeechEvent({ type: "error", message: String(cause) }); }
   }
