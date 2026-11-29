@@ -41,6 +41,19 @@ describe("workflow: start and listening", () => {
     expect(h.all("parse").map((p) => p.text)).toEqual(["bees piece diye", "chhe rupaye", "haan"]);
   });
 
+  it("final segments: no segment is forgotten, however long the session runs", () => {
+    const h = new Harness();
+    for (let i = 0; i <= 600; i += 1) h.send(heard("s1", i, `segment ${i}`));
+    h.send(heard("s1", 0, "segment 0"));
+    expect(h.all("parse")).toHaveLength(601);
+  });
+
+  it("final segments: a late final from an earlier session is stale and dropped", () => {
+    const h = new Harness();
+    h.send(heard("s1", 0, "bees piece"), heard("s2", 0, "haan"), heard("s1", 1, "late"));
+    expect(h.all("parse").map((p) => p.text)).toEqual(["bees piece", "haan"]);
+  });
+
   it("final segments: the parse effect carries state, draft fields, requested field and selection", () => {
     const h = new Harness();
     h.send({ type: "select_batch", batchId: "3" }, create({ pieces: 20, ratePaise: 600 }), heard("s1", 0, "chaalis mile"));
@@ -126,6 +139,15 @@ describe("workflow: read-back and consent", () => {
     h.send(create(P01));
     expect(h.send(heard("s1", 5, "haan"))).toEqual([{ type: "stop_mic" }]);
     expect(h.all("parse")).toHaveLength(0);
+  });
+
+  it("mic off while speaking: a segment dropped during READBACK stays consumed after the read-back ends", () => {
+    const h = new Harness();
+    h.send(create(P01), heard("s1", 5, "haan"), done(1));
+    expect(h.send(heard("s1", 5, "haan"))).toEqual([]);
+    expect(h.all("parse")).toHaveLength(0);
+    expect(h.model.state).toBe("AWAITING_CONFIRM");
+    expect(h.all("apply")).toHaveLength(0);
   });
 
   it("consent: 'haan' while the read-back is still speaking saves nothing", () => {
@@ -215,6 +237,20 @@ describe("workflow: read-back and consent", () => {
     expect(h.model).toMatchObject({ state: "READBACK", confirmationRevision: null });
     h.send(haan);
     expect(h.all("apply")).toHaveLength(0);
+  });
+
+  it("replay: completion of the read-back that was replaced by a replay opens no consent", () => {
+    const h = readyToConfirm();
+    const old = h.model.draftRevision;
+    const fx = h.send({ type: "parsed", result: { kind: "replay" } });
+    const replayRevision = h.model.draftRevision;
+    expect(replayRevision).toBe(old + 1);
+    expect(fx.find((e) => e.type === "reply")?.draftRevision).toBe(replayRevision);
+    h.send(done(old), haan);
+    expect(h.model.state).toBe("READBACK");
+    expect(h.all("apply")).toHaveLength(0);
+    h.send(done(replayRevision), haan);
+    expect(h.all("apply")).toHaveLength(1);
   });
 
   it("not understood: the app says so and the draft is kept", () => {

@@ -31,8 +31,11 @@ export type ListenPurpose = Extract<WorkflowEvent, { type: "listen" }>["purpose"
 export interface ControllerModel extends WorkflowModel {
   readonly listenPurpose: ListenPurpose | null;
   readonly requestedField: ClarificationField | null;
-  /** Final segments already handled, as `${sessionId}#${segmentId}`; each is used once. */
-  readonly heardSegments: readonly string[];
+  /** The current recognition session and the final segment IDs already handled in it. */
+  readonly heardSession: string | null;
+  readonly heardSegmentIds: readonly number[];
+  /** Earlier sessions: any late final from one of them is stale and dropped. */
+  readonly pastSessions: readonly string[];
   readonly cancelRequested: boolean;
   readonly suspended: boolean;
 }
@@ -41,14 +44,14 @@ export interface ControllerTransition extends WorkflowTransition {
   readonly model: ControllerModel;
 }
 
-const HEARD_LIMIT = 500;
 const CREATE_REQUIRED = ["pieces", "ratePaise", "receivedPaise"] as const;
 
 export function createWorkflow(): ControllerModel {
   return {
     state: "IDLE", selectedBatchId: null, draft: null, draftRevision: 0,
     confirmationRevision: null, pendingOperation: null, lastReply: null,
-    listenPurpose: null, requestedField: null, heardSegments: [], cancelRequested: false, suspended: false,
+    listenPurpose: null, requestedField: null, heardSession: null, heardSegmentIds: [], pastSessions: [],
+    cancelRequested: false, suspended: false,
   };
 }
 
@@ -59,7 +62,9 @@ export function asControllerModel(model: WorkflowModel): ControllerModel {
     ...model,
     listenPurpose: m.listenPurpose ?? null,
     requestedField: m.requestedField ?? null,
-    heardSegments: m.heardSegments ?? [],
+    heardSession: m.heardSession ?? null,
+    heardSegmentIds: m.heardSegmentIds ?? [],
+    pastSessions: m.pastSessions ?? [],
     cancelRequested: m.cancelRequested ?? false,
     suspended: m.suspended ?? false,
   };
@@ -94,12 +99,19 @@ function onListen(m: ControllerModel, purpose: ListenPurpose): ControllerTransit
 }
 
 function onFinalTranscript(m: ControllerModel, t: { sessionId: string; segmentId: number; text: string }): ControllerTransition {
-  // Anything heard while the read-back is playing is not consent; keep the mic off.
-  if (m.state === "READBACK") return { model: m, effects: [{ type: "stop_mic" }] };
-  const key = `${t.sessionId}#${t.segmentId}`;
-  if (m.heardSegments.includes(key)) return stay(m);
-  const heardSegments = [...m.heardSegments, key].slice(-HEARD_LIMIT);
-  const next: ControllerModel = { ...m, heardSegments };
+  // Each final segment is handled once per recognition session; a late one from an
+  // earlier session is stale. No cap: evicting a key would let a segment through twice.
+  if (m.pastSessions.includes(t.sessionId)) return stay(m);
+  if (t.sessionId === m.heardSession && m.heardSegmentIds.includes(t.segmentId)) return stay(m);
+  const heard: ControllerModel = t.sessionId === m.heardSession
+    ? { ...m, heardSegmentIds: [...m.heardSegmentIds, t.segmentId] }
+    : {
+        ...m, heardSession: t.sessionId, heardSegmentIds: [t.segmentId],
+        pastSessions: m.heardSession === null ? m.pastSessions : [...m.pastSessions, m.heardSession],
+      };
+  // Heard while the read-back is playing: consumed (never parsed later) and the mic stays off.
+  if (m.state === "READBACK") return { model: heard, effects: [{ type: "stop_mic" }] };
+  const next = heard;
   const context: ParseContext = {
     state: next.state, draft: draftFields(next.draft), requestedField: next.requestedField,
     selectedBatchId: next.selectedBatchId,
@@ -205,7 +217,8 @@ function onConfirm(m: ControllerModel, deps: WorkflowDeps): ControllerTransition
 function onReplay(m: ControllerModel, deps: WorkflowDeps): ControllerTransition {
   if ((m.state === "AWAITING_CONFIRM" || m.state === "READBACK") && m.draft) {
     const result = deps.calculate(withDefaults(m.draft.values));
-    if (result.status === "VALID") return readback(m, result); // same revision, consent re-gated
+    // Same values, fresh revision: a completion event from the earlier read-back is now stale.
+    if (result.status === "VALID") return readback(bump(m, m.draft), result);
   }
   if (m.lastReply) return say(m, m.lastReply);
   return stay(m);
