@@ -14,6 +14,13 @@ function count(values: ReplyValues, key: string): number | undefined {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
 }
 
+// Lane-B advisory only: unusual rates get an explicit read-back question, never a cap.
+const RATE_RECHECK_THRESHOLD_PAISE = 10_000;
+
+function rateNeedsRecheck(ratePaise: number | undefined): boolean {
+  return ratePaise !== undefined && Number.isSafeInteger(ratePaise) && ratePaise > RATE_RECHECK_THRESHOLD_PAISE;
+}
+
 /** Whole paise as spoken rupees: 600 → "छह रुपये", 150 → "डेढ़ रुपये", 12000 → "एक सौ बीस रुपये". */
 export function rupees(paise: number): string {
   if (!Number.isSafeInteger(paise) || paise < 0) return `${paise} पैसे`;
@@ -65,6 +72,13 @@ function rejectedNote(values: ReplyValues): string | null {
   return `${pieces(n)} रिजेक्ट दर्ज हैं, इनसे पैसे नहीं कटे।`;
 }
 
+function readbackConfirmation(values: ReplyValues): string {
+  const rate = count(values, "ratePaise");
+  return rateNeedsRecheck(rate)
+    ? "हर पीस का रेट सौ रुपये से ज़्यादा है। सही है?"
+    : "सही है?";
+}
+
 /** "बीस पीस, छह रुपये हर पीस, चालीस रुपये मिले": only the figures that are present. */
 function figuresClause(values: ReplyValues, withRate = true): string {
   const parts: string[] = [];
@@ -92,7 +106,7 @@ function readback(values: ReplyValues): string {
       const rate = count(values, "ratePaise");
       return sentences(
         rate === undefined ? `${batch} का रेट बदलना है।` : `${batch} का नया रेट: ${rupees(rate)} हर पीस।`,
-        asSentence(figuresClause(values, false)), remainingSentence(values, "अब "), "सही है?",
+        asSentence(figuresClause(values, false)), remainingSentence(values, "अब "), readbackConfirmation(values),
       );
     }
     case "add_payment": {
@@ -115,7 +129,7 @@ function readback(values: ReplyValues): string {
       // mile. Aapke hisaab se assi rupaye baaki. Sahi hai?"
       return sentences(
         `आपने बताया: ${figuresClause(values)}।`, rejectedNote(values),
-        remainingSentence(values, "आपके हिसाब से "), "सही है?",
+        remainingSentence(values, "आपके हिसाब से "), readbackConfirmation(values),
       );
   }
 }

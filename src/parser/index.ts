@@ -51,10 +51,16 @@ function command(tokens: readonly string[], tags: readonly (Tag | undefined)[], 
   if (isCancel) return negated ? { kind: "not_understood" } : { kind: "cancel" };
   const only = (...allowed: Tag[]) => content.length > 0 && content.every((x) => x.t !== undefined && allowed.includes(x.t));
   if (only("HAAN", "SAHI") && !negated) return { kind: "confirm" };
-  if (only("HAAN", "SAHI", "NAHI") && negated && (any("HAAN") || any("SAHI"))) {
-    return { kind: "not_understood" }; // "haan nahi", "sahi nahi hai": never a confirmation
+  if (only("HAAN", "SAHI", "NAHI") && negated && any("HAAN")) {
+    return { kind: "not_understood" }; // "haan nahi" is mixed input, never a confirmation
   }
   if (any("REPEAT") || ((any("PHIR") || any("DOBARA")) && (any("SUNAO") || any("BOLO")) && !any("HISAAB"))) return { kind: "replay" };
+  const negativeFeedback = content.length > 0
+    && content.some((x) => x.t === "NAHI" || x.t === "GALAT")
+    && content.every((x) => x.t === "NAHI" || x.t === "GALAT" || x.t === "SAHI" || x.t === "FILLER_OK");
+  if (ctx.state === "AWAITING_CONFIRM" && negativeFeedback) {
+    return clarify("correction_field", "ambiguous", ctx.draft);
+  }
   if (only("NAHI")) {
     // "Kuch paise mile?" is answered by "nahi" as nothing received; anywhere else it is unclear.
     return ctx.requestedField === "receivedPaise"

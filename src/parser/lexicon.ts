@@ -78,7 +78,7 @@ export type Tag =
   | "PIECE" | "RUPEE" | "PAISA" | "GAVE" | "CAME" | "GOT" | "PER" | "DOZEN" | "HUNDRED" | "NAHI" | "YA"
   | "AUR" | "BATCH" | "NUMBER" | "KE" | "REJECT" | "WALE" | "RATE" | "KUCH" | "HAAN" | "SAHI" | "REHNE"
   | "DO_IMP" | "CANCEL" | "PHIR" | "SE" | "DOBARA" | "SUNAO" | "BOLO" | "REPEAT" | "KITNA" | "BAAKI"
-  | "SAMJHAO" | "HISAAB" | "BALANCE" | "FILLER_OK" | "INCOMING_ME";
+  | "SAMJHAO" | "HISAAB" | "BALANCE" | "GALAT" | "FILLER_OK" | "INCOMING_ME";
 
 const TAGS: readonly (readonly [Tag, string])[] = [
   ["PIECE", "piece pieces pc pcs pis peace पीस पिस नग"],
@@ -114,6 +114,7 @@ const TAGS: readonly (readonly [Tag, string])[] = [
   ["KITNA", "kitna kitne kitni कितना कितने कितनी"],
   ["BAAKI", "baaki baki bacha bache bakaya बाकी बाक़ी बचा बचे बकाया"],
   ["SAMJHAO", "samjhao samjhaiye samjhaao samjha samjhaie samjho समझाओ समझाइए समझाइये समझा समझो"],
+  ["GALAT", "galat ghalat गलत ग़लत"],
   ["HISAAB", "hisaab hisab हिसाब"],
   ["BALANCE", "balance बैलेंस"],
   ["FILLER_OK", "ji hai hain bilkul जी है हैं बिल्कुल बिलकुल"],
