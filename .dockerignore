@@ -14,4 +14,6 @@
 !tests/**
 !scripts/
 !scripts/**
+!config/
+!config/**
 **/.env*
