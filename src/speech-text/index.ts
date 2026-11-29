@@ -1,2 +1,5 @@
-// Lane B (Tuhin): Hindi reply wording. Placeholder; typed exports arrive with the contract (S2).
-export {};
+import type { ReplyId, ReplyValues } from "../contract";
+
+export function formatReply(_replyId: ReplyId, _values: ReplyValues): string {
+  throw new Error("not implemented");
+}

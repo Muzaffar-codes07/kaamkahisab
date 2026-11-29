@@ -1,2 +1,5 @@
-// Lane B (Tuhin): parser. Placeholder; typed exports arrive with the contract (S2).
-export {};
+import type { ParseContext, ParseResult } from "../contract";
+
+export function parse(_words: string, _context: ParseContext): ParseResult {
+  throw new Error("not implemented");
+}

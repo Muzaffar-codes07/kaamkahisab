@@ -1,2 +1,5 @@
-// Lane A (Muzaffar): speech adapter. Placeholder; typed exports arrive with the contract (S2).
-export {};
+import type { SpeechAdapter, SpeechAdapterOptions } from "../contract";
+
+export function createSpeechAdapter(_options: SpeechAdapterOptions): SpeechAdapter {
+  throw new Error("not implemented");
+}

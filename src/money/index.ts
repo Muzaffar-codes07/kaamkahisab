@@ -1,2 +1,9 @@
-// Lane C (Vedanshu): paise arithmetic and checks. Placeholder; typed exports arrive with the contract (S2).
-export {};
+import type { Batch, CalculationResult, DraftValues, ExplanationRow } from "../contract";
+
+export function calculate(_draft: DraftValues): CalculationResult {
+  throw new Error("not implemented");
+}
+
+export function explain(_batch: Batch): readonly ExplanationRow[] {
+  throw new Error("not implemented");
+}
