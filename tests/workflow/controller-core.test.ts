@@ -255,7 +255,8 @@ describe("workflow: read-back and consent", () => {
 
   it("a question during the read-back keeps her other figures and clears only the one in question", () => {
     const h = readyToConfirm();
-    h.send({ type: "parsed", result: { kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: {} } });
+    // For an edit, the parser sends her other figures (the draft minus the one being asked).
+    h.send({ type: "parsed", result: { kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: { pieces: 20, receivedPaise: 4000 } } });
     expect(h.model.state).toBe("DRAFT");
     expect(h.model.requestedField).toBe("ratePaise");
     expect(h.model.confirmationRevision).toBeNull();
@@ -268,7 +269,7 @@ describe("workflow: read-back and consent", () => {
 
   it("a per-dozen rate during the read-back keeps pieces and payment, and asks for a per-piece rate", () => {
     const h = readyToConfirm();
-    h.send({ type: "parsed", result: { kind: "unsupported_rate_basis", basis: "dozen", fields: {} } });
+    h.send({ type: "parsed", result: { kind: "unsupported_rate_basis", basis: "dozen", fields: { pieces: 20, receivedPaise: 4000 } } });
     expect(h.model.requestedField).toBe("ratePaise");
     expect(h.model.lastReply?.replyId).toBe("unsupported_rate_basis");
     expect(h.model.draft?.values).toMatchObject({ pieces: 20, receivedPaise: 4000 });
@@ -282,6 +283,24 @@ describe("workflow: read-back and consent", () => {
     h.send({ type: "parsed", result: { kind: "not_understood" } });
     expect(h.model.lastReply?.replyId).toBe("not_understood");
     expect(h.model.state).toBe("IDLE");
+  });
+
+  it("a NEW batch spoken during the read-back starts fresh: it never inherits the old batch's figures", () => {
+    const h = readyToConfirm();
+    // "Tees piece diye, saat ya aath rupaye har piece": the parser sends only the new batch's figures.
+    h.send({ type: "parsed", result: { kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: { pieces: 30 } } });
+    expect(h.model.draft?.values).toMatchObject({ pieces: 30 });
+    expect(h.model.draft?.values.receivedPaise).toBeUndefined();
+    expect(h.model.draft?.values.ratePaise).toBeUndefined();
+    expect(h.model.confirmationRevision).toBeNull();
+  });
+
+  it("a NEW batch with a per-dozen rate during the read-back starts fresh too", () => {
+    const h = readyToConfirm();
+    h.send({ type: "parsed", result: { kind: "unsupported_rate_basis", basis: "dozen", fields: { pieces: 24 } } });
+    expect(h.model.draft?.values).toMatchObject({ pieces: 24 });
+    expect(h.model.draft?.values.receivedPaise).toBeUndefined();
+    expect(h.model.requestedField).toBe("ratePaise");
   });
 
   it("not understood: the app says so and the draft is kept", () => {

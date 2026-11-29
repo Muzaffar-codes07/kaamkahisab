@@ -658,11 +658,13 @@ function mergeCreateDraft(
 }
 
 /** Every change to the draft is a new revision and clears any earlier confirmation. */
-/** A question about an open new-batch draft (e.g. "chhe ya saat" during the read-back) keeps her
- * other figures instead of replacing the draft. The figure in question is cleared, so a stale
- * value is never read back or confirmed while it is being asked again. */
+/** A question about an open new-batch draft clears the figure in question, so a stale value is
+ * never read back or confirmed while it is being asked again. Outside an asked question the draft
+ * is NOT merged here: the parser alone knows an edit from a new batch. For an edit ("chhe ya
+ * saat" during the read-back) it sends her other figures in `fields`; for a new batch ("Tees
+ * piece diye, ...") it sends only the new ones, which must not inherit the old batch's figures. */
 function keepOpenCreate(m: ControllerModel, fields: DraftFields, inQuestion: ClarificationField | null): WorkflowDraft {
-  const draft = mergeCreateDraft(m, fields, "voice", answering(m) || isOpenCreateDraft(m));
+  const draft = mergeCreateDraft(m, fields, "voice", answering(m));
   if (inQuestion === null || !(inQuestion in draft.values) || definedOnly(fields)[inQuestion as keyof DraftFields] !== undefined) return draft;
   const { [inQuestion as keyof DraftFields]: _cleared, ...values } = draft.values;
   return { ...draft, values: values as WorkflowDraft["values"] };
