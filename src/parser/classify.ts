@@ -53,7 +53,10 @@ function isMoney(own: readonly Tag[]): boolean {
 /** A rate marker just before this number: "rate chhe rupaye", "har piece ke chhe rupaye". */
 function rateBefore(prev: readonly Tag[]): boolean {
   const last = prev[prev.length - 1];
-  return last === "RATE" || (has(prev, "PER") && has(prev, "PIECE") && !has(prev, "GAVE"));
+  // Only the words after the previous clause's verb: "bees piece diye, har piece par chhe rupaye".
+  const verb = Math.max(prev.lastIndexOf("GAVE"), prev.lastIndexOf("CAME"), prev.lastIndexOf("GOT"));
+  const tail = prev.slice(verb + 1);
+  return last === "RATE" || (has(tail, "PER") && has(tail, "PIECE"));
 }
 
 function zeroClause(tags: readonly Tag[], receiptAsked: boolean): boolean {
@@ -104,7 +107,7 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
   // A per-dozen or per-hundred word anywhere means no per-piece rate can be read (P15–P18),
   // whatever the word order: "darjan ke tees rupaye", "per dozen 30 rupees".
   const allRaw = segs.flatMap((s) => s.tags);
-  const globalBasis: Basis | null = allRaw.includes("DOZEN") ? "dozen" : allRaw.includes("HUNDRED") ? "per_100" : null;
+  let dozenCounts = 0; // "do darjan piece": darjan as a count, not a rate basis
   const items: Item[] = [];
   let target: BatchTarget | null = null;
   let basis: Basis | null = null;
@@ -131,14 +134,25 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
     if (zeroClause(rest, receiptAsked)) zeroReceived = true;
     let role: Role;
     if (has(own, "PIECE") && !isMoney(own)) {
-      if (prev[prev.length - 1] === "PER") {
+      const dozen = own.indexOf("DOZEN");
+      if (dozen >= 0 && dozen < own.indexOf("PIECE")) {
+        // "do darjan piece diye": a count in dozens. Ask the count rather than compute or guess.
+        dozenCounts++;
+        items.push({ role: "pieces", n: { ...n, ambiguous: true } });
+        if (has(own, "GAVE")) newHandover = true;
+        continue;
+      }
+      const perBefore = prev[prev.length - 1] === "PER";
+      if (perBefore) {
         // "per 100 pieces 60 rupees", "har sau piece": N is the rate's basis, never a count.
         const b = n.fractional || n.ambiguous ? "unknown" : basisOf(n.hundredths / 100);
-        if (b !== "per_piece") basis = basis ?? b;
+        if (b !== "per_piece") { basis = basis ?? b; continue; }
+        // "har ek piece ke chhe rupaye": per one piece is an ordinary rate.
+        if (next?.number && isMoney(splitOwn(next.tags).own)) { skip.add(i + 1); items.push({ role: "ratePaise", n: next.number }); }
         continue;
       }
       if (has(own, "REJECT")) role = "rejectedCount";
-      else if (has(own, "KE") && next?.number && isMoney(splitOwn(next.tags).own)) {
+      else if (has(own, "KE") && !has(own, "GAVE") && !has(own, "PER") && next?.number && isMoney(splitOwn(next.tags).own)) {
         // "sau piece ke chhe rupaye": a rate for N pieces.
         const b = n.fractional || n.ambiguous ? "unknown" : basisOf(n.hundredths / 100);
         skip.add(i + 1);
@@ -186,6 +200,8 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
     items.push(item);
   }
   const allTags = segs.flatMap((s) => s.tags);
+  const dozenBasis = allRaw.filter((t) => t === "DOZEN").length > dozenCounts;
+  const globalBasis: Basis | null = dozenBasis ? "dozen" : allRaw.includes("HUNDRED") ? "per_100" : null;
   if (globalBasis !== null) {
     // Never keep a rate next to a basis word; other values (pieces, received) stay.
     const keep = items.filter((it) => it.role !== "ratePaise" && it.role !== "bareMoney");

@@ -147,3 +147,43 @@ describe("S1–S4", () => {
     expect(parse("bees piece aaye", confirming())).toEqual({ kind: "incoming_or_handed_over", fields: D });
   });
 });
+
+describe("re-verification of 331b650: regressions from the fixes", () => {
+  it("REG-1: a new batch that mentions rejected pieces is still a new batch", () => {
+    expect(parse("Bees piece diye, do reject hue, chhe rupaye har piece, chaalis rupaye mile", idle()))
+      .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, rejectedCount: 2, ratePaise: 600, receivedPaise: 4000 } });
+  });
+  it("REG-2: \"aur chaalis rupaye mile\" during a new batch's read-back asks, never pays a saved batch", () => {
+    expect(parse("aur chaalis rupaye mile", confirming())).toEqual({ kind: "clarify", field: "correction_field", reason: "ambiguous", fields: D });
+    withMemoryStorage(() => {
+      seed3();
+      const m = speak(["Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", "aur chaalis rupaye mile", "haan"], "3");
+      expect(readBatch("3")).toMatchObject({ status: "FOUND", batch: { receivedPaise: 4000, revision: 1 } });
+      expect(m.state).not.toBe("SAVED");
+    });
+  });
+  it("REG-3: \"har piece par\" is a per-piece rate, and \"par\" meaning \"but\" changes nothing", () => {
+    for (const u of ["bees piece diye, har piece par chhe rupaye, chaalis rupaye mile", "20 पीस दिए हर पीस पर ₹6 ₹40 मिले"]) {
+      expect(parse(u, idle())).toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+    }
+    expect(parse("bees piece diye par chaalis rupaye mile", idle()))
+      .toEqual({ kind: "clarify", field: "ratePaise", reason: "missing", fields: { pieces: 20, receivedPaise: 4000 } });
+  });
+  it("REG-4: \"har ek piece ke chhe rupaye\" is a per-piece rate", () => {
+    expect(parse("bees piece diye, har ek piece ke chhe rupaye, chaalis rupaye mile", idle()))
+      .toMatchObject({ kind: "draft", intent: "create", fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+  });
+  it("REG-5: \"Rs.6\" is ₹6 and \"batch no.3\" keeps its batch", () => {
+    expect(parse("Rs.6 har piece", asked("ratePaise"))).toMatchObject({ kind: "draft", fields: { ratePaise: 600 } });
+    expect(parse("batch no.3 mein pachaas rupaye aur mile", idle()))
+      .toEqual({ kind: "add_payment", deltaPaise: 5000, target: { kind: "spoken", reference: "3" } });
+  });
+  it("\"do darjan piece\" asks the count; it is neither 2 pieces nor a per-dozen rate", () => {
+    const r = parse("do darjan piece diye, chhe rupaye har piece, chaalis rupaye mile", idle());
+    expect(r).toEqual({ kind: "clarify", field: "pieces", reason: "ambiguous", fields: { ratePaise: 600, receivedPaise: 4000 } });
+  });
+  it("S4: incoming pieces in a full sentence keep the rate and amount for after the question", () => {
+    expect(parse("bees piece aaye, chhe rupaye har piece, chaalis rupaye mile", idle()))
+      .toEqual({ kind: "incoming_or_handed_over", fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+  });
+});

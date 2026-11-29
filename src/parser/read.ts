@@ -21,7 +21,8 @@ export interface Segment {
 export function tokenize(text: string): string[] {
   let t = text.normalize("NFC").toLowerCase();
   t = t.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966));
-  t = t.replace(/(?<!\d)\.(?=\d)/g, "0."); // ".5" is 0.5, never 5
+  // ".5" is 0.5, never 5; but not "rs.6" or "no.3", where the dot follows a letter.
+  t = t.replace(/(?<![\p{L}\p{M}\d])\.(?=\d)/gu, "0.");
   for (let i = 0; i < 4 && /\d,\d{3}(?!\d)/.test(t); i++) t = t.replace(/(\d),(\d{3})(?!\d)/g, "$1$2");
   t = t.replace(/₹\s*(\d+(?:\.\d+)?)/g, " $1 रुपये ");
   t = t.replace(/(?<![a-z])(?:rs|inr)\.?\s*(\d+(?:\.\d+)?)/g, " $1 rupaye ");

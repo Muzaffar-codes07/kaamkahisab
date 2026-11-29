@@ -178,10 +178,12 @@ function decide(words: string, context: ParseContext): ParseResult {
   }
   const items: Item[] = c.correction ? [...c.items, c.correction.to] : [...c.items];
 
+  const creates = items.some((i) => i.role === "pieces" || i.role === "ratePaise");
   const rejected = items.filter((i) => i.role === "rejectedCount");
-  // Rejected pieces together with any other number: one change at a time, nothing dropped.
-  if (rejected.length > 0 && items.some((i) => i.role !== "rejectedCount")) return { kind: "not_understood" };
-  if (rejected.length > 0) {
+  // A rejected count with another number but no new batch (e.g. plus a payment): one change at a
+  // time, nothing dropped. Inside a new batch's sentence it is just one of its values.
+  if (rejected.length > 0 && !creates && items.some((i) => i.role !== "rejectedCount")) return { kind: "not_understood" };
+  if (rejected.length > 0 && !creates) {
     const built = build(rejected);
     if (!built.ok) return built.result;
     return { kind: "set_rejected", rejectedCount: built.fields.rejectedCount!, target };
@@ -189,12 +191,18 @@ function decide(words: string, context: ParseContext): ParseResult {
   const incoming = items.filter((i) => i.role === "incoming");
   if (incoming.length > 0) {
     // "Bees piece aaye/mile": came in or handed over? Incoming pieces never become earnings (P11, P12).
-    const built = build(incoming.map((i) => ({ role: "pieces" as const, n: i.n })));
+    // The other values she gave are kept for after the question, never dropped.
+    const others = items.filter((i) => i.role !== "incoming" && i.role !== "delta" && i.role !== "bare" && i.role !== "bareMoney");
+    const built = build([...incoming.map((i) => ({ role: "pieces" as const, n: i.n })), ...others]);
     return built.ok ? { kind: "incoming_or_handed_over", fields: built.fields } : built.result;
   }
-  const creates = items.some((i) => i.role === "pieces" || i.role === "ratePaise");
   const deltas = items.filter((i) => i.role === "delta");
   if (deltas.length > 0 && !creates) {
+    // "aur chaalis rupaye mile" while a new batch is being read back: an edit of that draft or a
+    // payment to a saved batch? Without a named batch, ask rather than guess.
+    if (target === null && requested === null && hasValues(context.draft)) {
+      return clarify("correction_field", "ambiguous", context.draft);
+    }
     const built = build(deltas.map((i) => ({ role: "receivedPaise" as const, n: i.n })));
     if (!built.ok) return built.result;
     return { kind: "add_payment", deltaPaise: built.fields.receivedPaise!, target };
