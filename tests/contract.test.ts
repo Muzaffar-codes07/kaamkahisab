@@ -40,8 +40,6 @@ describe("contract", () => {
     ["money.explain", () => explain(batch)],
     ["store.apply fail-before-write simulation", () => apply(change, { simulate: "fail_before_write" })],
     ["store.apply lost-acknowledgement simulation", () => apply(change, { simulate: "ack_lost_after_write" })],
-    ["store.lookup", () => lookup(change)],
-    ["store.listBatches", () => listBatches()],
     ["store.subscribeToExternalChanges", () => subscribeToExternalChanges(() => {})],
   ];
   it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
@@ -93,6 +91,28 @@ describe("contract", () => {
       if (saved.status !== "VERIFIED") throw new Error("Expected a verified batch");
       expect(readBatch("3")).toEqual({ status: "FOUND", batch: saved.batch });
       expect(readBatch("4")).toEqual({ status: "ABSENT" });
+    });
+  });
+
+  it("store.lookup proves absence or returns the applied operation in history", () => {
+    withMemoryStorage(() => {
+      expect(lookup(create)).toEqual({ status: "ABSENT" });
+      expect(apply(create).status).toBe("VERIFIED");
+      expect(lookup(create)).toMatchObject({ status: "FOUND", entry: { change: create } });
+      expect(lookup(change)).toEqual({ status: "ABSENT" });
+    });
+  });
+
+  it("store.listBatches returns valid batches and reports unreadable keys", () => {
+    withMemoryStorage(({ storage }) => {
+      const saved = apply(create);
+      if (saved.status !== "VERIFIED") throw new Error("Expected a verified batch");
+      storage.records.set("kkh.batch.4", "{");
+      expect(listBatches()).toMatchObject({
+        status: "READABLE",
+        batches: [saved.batch],
+        unreadable: [{ key: "kkh.batch.4", batchId: "4" }],
+      });
     });
   });
 });
