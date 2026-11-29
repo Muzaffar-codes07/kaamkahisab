@@ -7,6 +7,7 @@ import { createSpeechAdapter } from "../speech";
 import { apply, listBatches, lookup, subscribeToExternalChanges } from "../store";
 import { App } from "./App";
 import { createAppRuntime, type AppRuntime } from "./runtime";
+import { releaseOnFocusLoss } from "./focus";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing #root element");
@@ -21,6 +22,7 @@ runtime = createAppRuntime({
   store: { apply, lookup, listBatches, subscribeToExternalChanges },
   speech,
 });
+releaseOnFocusLoss(window, document, runtime.actions);
 
 createRoot(rootElement).render(
   <StrictMode>

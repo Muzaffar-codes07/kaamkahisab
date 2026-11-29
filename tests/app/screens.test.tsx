@@ -57,8 +57,8 @@ describe("screens: status banner", () => {
 describe("screens: captions and what was heard", () => {
   it("captions: each reply's text is shown exactly, in order, in a live region", () => {
     const captions: Caption[] = [
-      { replyId: "unreadable_record", text: "Batch saat ka record padha nahi ja raha.", developerFallback: false },
-      { replyId: "clarify_field", text: "Kaunsa batch?", developerFallback: false },
+      { replyId: "unreadable_record", values: {}, text: "Batch saat ka record padha nahi ja raha.", developerFallback: false },
+      { replyId: "clarify_field", values: {}, text: "Kaunsa batch?", developerFallback: false },
     ];
     const out = html(viewFor("IDLE", { captions }));
     expect(out).toContain('aria-live="polite"');
@@ -66,7 +66,7 @@ describe("screens: captions and what was heard", () => {
   });
 
   it("captions: a developer fallback is visibly marked as not spoken", () => {
-    const out = html(viewFor("READBACK", { captions: [{ replyId: "readback", text: "[dev] readback pieces=20", developerFallback: true }] }));
+    const out = html(viewFor("READBACK", { captions: [{ replyId: "readback", values: {}, text: "[dev] readback pieces=20", developerFallback: true }] }));
     expect(out).toContain("DEV · not spoken");
     expect(out).toContain('class="caption dev"');
   });

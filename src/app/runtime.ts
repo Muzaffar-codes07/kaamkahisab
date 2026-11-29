@@ -26,6 +26,8 @@ export type Lane = "parser" | "speech-text" | "money" | "store";
 
 export interface Caption {
   readonly replyId: ReplyId;
+  /** Structured values from the controller; display never reparses the spoken text. */
+  readonly values: ReplyValues;
   /** Exactly the text spoken, or for a developer fallback the marked text that is never spoken. */
   readonly text: string;
   readonly developerFallback: boolean;
@@ -174,17 +176,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     // A new turn replaces the captions. The "no voice" notice is added under the read-back it
     // belongs to instead: in reduced mode she confirms by reading that caption.
     const newTurn = replies.some((r) => r.reply.replyId !== "tts_unavailable");
-    if (newTurn) {
-      // A superseded turn must not be heard: stop what is playing, skip what is queued.
-      turn += 1;
-      if (view.speaking) {
-        try {
-          ports.speech.cancelSpeech();
-        } catch (cause) {
-          fail(cause);
-        }
-      }
-    }
+    if (newTurn) interruptOutput();
     update({
       model: result.model, ...(newTurn ? { captions: [] } : {}),
       ...(event.type === "readback_completed" && result.model.state === "AWAITING_CONFIRM" ? { reducedFunction: event.reducedFunction } : {}),
@@ -255,10 +247,10 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   function say(reply: Reply, draftRevision: number): void {
     let caption: Caption;
     try {
-      caption = { replyId: reply.replyId, text: formatReply(reply.replyId, reply.values), developerFallback: false };
+      caption = { replyId: reply.replyId, values: reply.values, text: formatReply(reply.replyId, reply.values), developerFallback: false };
     } catch (cause) {
       fail(cause);
-      caption = { replyId: reply.replyId, text: developerFallback(reply.replyId, reply.values), developerFallback: true };
+      caption = { replyId: reply.replyId, values: reply.values, text: developerFallback(reply.replyId, reply.values), developerFallback: true };
     }
     update({ captions: [...view.captions, caption] });
     const isReadback = reply.replyId === "readback";
@@ -305,6 +297,12 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     catch (cause) {
       fail(cause);
       update({ batches: { status: "UNREADABLE", reason: cause instanceof NotReady ? "Store not ready" : "Storage could not be read" } });
+    }
+  }
+  function interruptOutput(): void {
+    turn += 1;
+    if (view.speaking) {
+      try { ports.speech.cancelSpeech(); } catch (cause) { fail(cause); }
     }
   }
   function setCapabilities(capabilities: SpeechCapabilities): void {
@@ -386,6 +384,10 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   try {
     unsubscribeStore = guard("store", ports.store.subscribeToExternalChanges)(change => {
       if (disposed) return;
+      // A cleared/changed ledger invalidates displayed record figures too. Never
+      // keep an old explanation or receipt looking like the current balance.
+      interruptOutput();
+      update({ captions: [], reducedFunction: false });
       dispatch({ type: "storage_changed", change });
       refreshBatches();
     });
