@@ -130,6 +130,27 @@ const ZERO: NumberPhrase = { hundredths: 0, fractional: false, precision: false,
 
 /** Parses what she said, in the workflow's current context, into one ParseResult. */
 export function parse(words: string, context: ParseContext): ParseResult {
+  const result = decide(words, context);
+  // Outside an asked question, the workflow replaces the open create draft with a clarify's or
+  // unsupported basis's fields (onParsed → mergeCreateDraft). When she is editing that draft,
+  // carry it, so a question about one value never wipes the others.
+  if (!editingDraft(context, words)) return result;
+  if (result.kind === "clarify") return { ...result, fields: { ...context.draft, ...result.fields } };
+  if (result.kind === "unsupported_rate_basis") {
+    const { ratePaise: _rate, ...kept } = context.draft;
+    return { ...result, fields: { ...kept, ...result.fields } };
+  }
+  return result;
+}
+
+/** True when there is an open draft and this utterance edits it rather than answering or starting anew. */
+function editingDraft(context: ParseContext, words: string): boolean {
+  if (context.requestedField !== null || !hasValues(context.draft)) return false;
+  const tokens = tokenize(typeof words === "string" ? words : "");
+  return !classify(segments(tokens), false).newHandover;
+}
+
+function decide(words: string, context: ParseContext): ParseResult {
   const requested = context.requestedField;
   const tokens = tokenize(typeof words === "string" ? words : "");
   if (tokens.every((t) => t === "|")) {
@@ -190,6 +211,8 @@ export function parse(words: string, context: ParseContext): ParseResult {
     // "Teen" answering "which batch?": ParseContext doesn't carry the waiting intent, so only a
     // tap can resume it. Saying "not understood" keeps that intent; any other reply could drop it.
     if (requested === "batch" && Object.keys(fields).length === 0) return { kind: "not_understood" };
+    // Editing an open draft: a number with no marker could belong to any field, so ask which.
+    if (requested === null && hasValues(context.draft) && !c.newHandover) return clarify("correction_field", "ambiguous", fields);
     // A number with nothing saying what it is: ask, never drop it silently.
     const missing = CREATE_ORDER.find((f) => fields[f] === undefined);
     return missing ? clarify(missing, "ambiguous", fields) : { kind: "not_understood" };
