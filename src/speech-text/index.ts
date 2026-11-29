@@ -4,6 +4,7 @@
 // left out rather than invented. Wording marked "agreed" comes from the PRD/TRD/Round 1 prompt;
 // the rest is proposed wording for the team to check.
 import type { ReplyId, ReplyValues } from "../contract";
+import { rateNeedsRecheck } from "../money/rate-sanity";
 import { hindiNumber } from "./hindi-numbers";
 
 export { hindiNumber } from "./hindi-numbers";
@@ -65,6 +66,13 @@ function rejectedNote(values: ReplyValues): string | null {
   return `${pieces(n)} रिजेक्ट दर्ज हैं, इनसे पैसे नहीं कटे।`;
 }
 
+function readbackConfirmation(values: ReplyValues): string {
+  const rate = count(values, "ratePaise");
+  return rateNeedsRecheck(rate)
+    ? "हर पीस का रेट सौ रुपये से ज़्यादा है। क्या आपने यही कहा?"
+    : "सही है?";
+}
+
 /** "बीस पीस, छह रुपये हर पीस, चालीस रुपये मिले": only the figures that are present. */
 function figuresClause(values: ReplyValues, withRate = true): string {
   const parts: string[] = [];
@@ -92,7 +100,7 @@ function readback(values: ReplyValues): string {
       const rate = count(values, "ratePaise");
       return sentences(
         rate === undefined ? `${batch} का रेट बदलना है।` : `${batch} का नया रेट: ${rupees(rate)} हर पीस।`,
-        asSentence(figuresClause(values, false)), remainingSentence(values, "अब "), "सही है?",
+        asSentence(figuresClause(values, false)), remainingSentence(values, "अब "), readbackConfirmation(values),
       );
     }
     case "add_payment": {
@@ -115,7 +123,7 @@ function readback(values: ReplyValues): string {
       // mile. Aapke hisaab se assi rupaye baaki. Sahi hai?"
       return sentences(
         `आपने बताया: ${figuresClause(values)}।`, rejectedNote(values),
-        remainingSentence(values, "आपके हिसाब से "), "सही है?",
+        remainingSentence(values, "आपके हिसाब से "), readbackConfirmation(values),
       );
   }
 }
