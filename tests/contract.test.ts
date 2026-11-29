@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WORKED_EXAMPLE } from "../src/contract";
-import type { Batch, FrozenChange, ParseContext, WorkflowModel } from "../src/contract";
+import type { FrozenChange, ParseContext, WorkflowModel } from "../src/contract";
 import { parse } from "../src/parser";
 import { formatReply } from "../src/speech-text";
 import { calculate, explain } from "../src/money";
@@ -9,10 +9,6 @@ import { createWorkflow, transition } from "../src/workflow";
 import { createSpeechAdapter } from "../src/speech";
 import { withMemoryStorage } from "./money-store/memory-storage";
 
-const batch: Batch = {
-  ...WORKED_EXAMPLE.draft, id: "3", createdAt: "2026-11-29T00:00:00Z",
-  appliedOpIds: [], history: [], schemaVersion: 1, revision: 1,
-};
 const change: FrozenChange = {
   opId: "payment-1", batchId: "3", expectedRevision: 1, kind: "add_payment",
   payload: { deltaPaise: 5000, source: "voice" },
@@ -37,7 +33,6 @@ describe("contract", () => {
   const placeholders: readonly [string, () => unknown][] = [
     ["parser.parse", () => parse("bees piece diye", context)],
     ["speech-text.formatReply", () => formatReply("readback", WORKED_EXAMPLE.draft)],
-    ["money.explain", () => explain(batch)],
     ["store.apply fail-before-write simulation", () => apply(change, { simulate: "fail_before_write" })],
     ["store.apply lost-acknowledgement simulation", () => apply(change, { simulate: "ack_lost_after_write" })],
     ["store.subscribeToExternalChanges", () => subscribeToExternalChanges(() => {})],
@@ -113,6 +108,19 @@ describe("contract", () => {
         batches: [saved.batch],
         unreadable: [{ key: "kkh.batch.4", batchId: "4" }],
       });
+    });
+  });
+
+  it("money.explain describes the actual figures in a saved batch", () => {
+    withMemoryStorage(() => {
+      const saved = apply(create);
+      if (saved.status !== "VERIFIED") throw new Error("Expected a verified batch");
+      expect(explain(saved.batch)).toEqual([
+        { kind: "gross", pieces: 20, ratePaise: 600, grossPaise: 12000 },
+        { kind: "received", receivedPaise: 4000 },
+        { kind: "remaining", remainingPaise: 8000 },
+        { kind: "rejected", rejectedCount: 0 },
+      ]);
     });
   });
 });
