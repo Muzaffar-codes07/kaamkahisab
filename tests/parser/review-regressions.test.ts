@@ -276,3 +276,14 @@ describe("PR #16 re-review (Muzaffar, at cb180b0): mixed amendments", () => {
       .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
   });
 });
+
+describe("Codex task 20: \"mat\" negates a cancel", () => {
+  it.each(["cancel mat karo", "rehne mat do", "कैंसल मत करो"])("%s keeps the draft", (utterance) => {
+    // Never a cancel; "not understood" or a question both keep the open draft.
+    expect(parse(utterance, confirming()).kind).not.toBe("cancel");
+    withMemoryStorage(() => {
+      const m = speak(["Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", utterance]);
+      expect(m.draft?.values).toMatchObject({ pieces: 20, ratePaise: 600, receivedPaise: 4000 });
+    });
+  });
+});

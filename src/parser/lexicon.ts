@@ -89,7 +89,7 @@ const TAGS: readonly (readonly [Tag, string])[] = [
   ["PER", "har per prati pratti fi phi each हर प्रति फी"],
   ["DOZEN", "darjan darzan darjen dozen दर्जन दरजन"],
   ["HUNDRED", "hundred saikda saikra sainkda sainkra sainkde saikde sainkre सैकड़ा सैकडा सैकड़े सैकडे सैंकड़ा सैंकडा सैंकड़े सैंकडे"],
-  ["NAHI", "nahi nahin nai nhi नहीं नही नहि"],
+  ["NAHI", "nahi nahin nai nhi mat नहीं नही नहि मत"], // "mat" (don't): "cancel mat karo"
   ["YA", "ya or athva या अथवा"],
   ["AUR", "aur and और"],
   ["BATCH", "batch bach baich बैच"],
