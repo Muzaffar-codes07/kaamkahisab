@@ -104,7 +104,7 @@ describe("independent parser core", () => {
   it.each(["haan nahi", "हाँ नहीं", "sahi nahi hai", "nahi", "not haan", "haan 7 rupaye"])("does not confirm a negated or mixed statement: %s", text => {
     expect(parse(text, { ...fresh, state: "AWAITING_CONFIRM", draft: full }).kind).not.toBe("confirm");
   });
-  it.each(["rehne do", "रहने दो", "cancel"])("recognises cancellation: %s", text => expect(parse(text, fresh)).toEqual({ kind: "cancel" }));
+  it.each(["rehne do", "रहने दो", "रहने दीजिए", "cancel"])("recognises cancellation: %s", text => expect(parse(text, fresh)).toEqual({ kind: "cancel" }));
   it.each(["phir se sunao", "दोबारा सुनाओ", "repeat"])("recognises replay: %s", text => expect(parse(text, fresh)).toEqual({ kind: "replay" }));
   it.each(["", "   ", "kuch nahi", "nahi"])("does not invent a new zero receipt from context-free %j", text => {
     expect(parse(text, fresh).kind).not.toBe("draft");
@@ -136,9 +136,13 @@ describe("independent parser core", () => {
   });
   it.each([
     ["9007199254740992 piece", "pieces"], ["90071992547409.92 rupaye", "ratePaise"],
-    ["-1 piece", "pieces"], ["-6 rupaye", "ratePaise"],
+    ["-1 piece", "pieces"], ["-6 rupaye", "ratePaise"], ["₹-6", "ratePaise"],
+    ["−1 piece", "pieces"], ["−6 rupaye", "ratePaise"],
   ] as const)("does not turn unsafe/negative input into valid fields: %s", (text, field) => {
     expect(parse(text, ask(field))).toMatchObject({ kind: "clarify", field });
+  });
+  it("does not collapse a range to a single piece count", () => {
+    expect(parse("20-25 piece", ask("pieces"))).toMatchObject({ kind: "clarify", field: "pieces", reason: "ambiguous" });
   });
   it.each(["chhe ya saat rupaye har piece", "20 piece diye, 6 rupaye har piece, 40 rupaye mile, 50 rupaye", "20 piece diye, sixish rupaye har piece, 40 rupaye mile"])("does not silently accept unaccounted input as a complete create: %s", text => {
     const result = parse(text, fresh);
