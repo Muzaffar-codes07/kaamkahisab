@@ -45,8 +45,6 @@ describe("contract", () => {
     ["store.readBatch", () => readBatch("3")],
     ["store.listBatches", () => listBatches()],
     ["store.subscribeToExternalChanges", () => subscribeToExternalChanges(() => {})],
-    ["workflow.createWorkflow", () => createWorkflow()],
-    ["workflow.transition", () => transition(model, { type: "parsed", result: { kind: "replay" } })],
     ["speech.createSpeechAdapter", () => createSpeechAdapter({ lang: "hi-IN", onEvent: () => {} })],
   ];
   it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
