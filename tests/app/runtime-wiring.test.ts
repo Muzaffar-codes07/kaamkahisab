@@ -35,7 +35,8 @@ describe("app wiring: store effects and failures", () => {
     expect(runtime.view().model.state).toBe("SAVED"); expect(deps.store.writes).toBe(1);
     const list = runtime.view().batches;
     expect(list?.status === "READABLE" && list.batches.length).toBe(1);
-    expect(runtime.view().model.selectedBatchId).toBeNull();
+    // The batch she confirmed is selected once the lookup verifies it.
+    expect(runtime.view().model.selectedBatchId).toBe(apply.mock.calls[0]?.[0].batchId);
   });
   it("a thrown write that already committed is uncertain, then resolves by lookup without a second write", async () => {
     const deps = fakeDeps(), store = storePorts(deps), lookup = vi.fn(store.lookup);

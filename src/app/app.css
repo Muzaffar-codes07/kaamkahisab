@@ -205,6 +205,21 @@ input[aria-invalid="true"] { border-color: var(--bad-text); }
   gap: 2px;
 }
 .batch-list li > button small { color: var(--muted); }
+.batch-list .batch-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.batch-list .due { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); }
+.total-owed {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+}
+.total-owed span { font-weight: 600; }
+.total-owed strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.total-owed small { grid-column: 1 / -1; color: var(--muted); }
 .batch-list li > button[aria-pressed="true"] { border: 2px solid var(--accent); }
 .batch-list .unreadable {
   padding: 10px 14px;

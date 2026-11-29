@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { DraftFields, SaveSimulation, WorkflowDraft } from "../contract";
+import type { Batch, DraftFields, SaveSimulation, WorkflowDraft } from "../contract";
+import { calculate } from "../money";
 import type { AppActions, AppView, Caption } from "./runtime";
 import { formatPaise, initialKeypad, parseKeypad, type KeypadValues } from "./keypad";
 
@@ -42,20 +43,43 @@ function dateLabel(value: string): string {
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(date) : "Date unavailable";
 }
+/** What is still owed on one saved batch; null when its figures don't calculate (never guessed). */
+export function remainingOf(batch: Batch): number | null {
+  const result = calculate(batch);
+  return result.status === "VALID" ? result.totals.remainingPaise : null;
+}
+/** Total still owed across the readable batches. Unreadable records are never counted. */
+export function totalOwed(batches: readonly Batch[]): { readonly paise: number; readonly counted: number } | null {
+  let paise = 0, counted = 0;
+  for (const batch of batches) {
+    const remaining = remainingOf(batch);
+    if (remaining === null) continue;
+    paise += remaining; counted += 1;
+  }
+  return counted > 0 && Number.isSafeInteger(paise) ? { paise, counted } : null;
+}
 export function BatchList({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "selectBatch"> }) {
   const list = view.batches;
+  const total = list?.status === "READABLE" ? totalOwed(list.batches) : null;
+  // Newest first: the batch she is most likely asking about is at the top.
+  const batches = list?.status === "READABLE" ? [...list.batches].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)) : [];
   return <section className="batch-list" aria-labelledby="batches-heading">
     <h2 id="batches-heading">Your batches</h2>
+    {total && list?.status === "READABLE" ? <div className="total-owed" aria-label="Total still owed">
+      <span>कुल बाकी</span><strong>{formatPaise(total.paise)}</strong>
+      <small>{total.counted} बैच का जोड़{list.unreadable.length ? " · जो रिकॉर्ड पढ़े नहीं जा सके, वे इसमें नहीं हैं" : ""}</small>
+    </div> : null}
     <p>{view.model.selectedBatchId ? `Selected: batch ${view.model.selectedBatchId}` : "No batch selected. Choose one explicitly for a query or update."}</p>
     {list === null ? <p>Loading records…</p> : list.status === "UNREADABLE" ? <p role="status">Records could not be read. No balance can be shown from this list.</p>
       : <>
         {!list.batches.length && !list.unreadable.length ? <p>No saved batches in this browser yet.</p> : null}
-        <ul>{list.batches.map(batch => <li key={batch.id}>
+        <ul>{batches.map(batch => { const remaining = remainingOf(batch); return <li key={batch.id}>
           <button type="button" disabled={busy(view)} aria-pressed={view.model.selectedBatchId === batch.id} onClick={() => actions.selectBatch(batch.id)}>
-            <strong>Batch {batch.id}</strong><span>{batch.pieces} pieces · {formatPaise(batch.ratePaise)} per piece</span>
+            <span className="batch-head"><strong>Batch {batch.id}</strong><span className="due">{remaining === null ? "—" : `${formatPaise(remaining)} बाकी`}</span></span>
+            <span>{batch.pieces} pieces · {formatPaise(batch.ratePaise)} per piece</span>
             <small>{dateLabel(batch.createdAt)} IST</small>
           </button>
-        </li>)}
+        </li>; })}
         {list.unreadable.map(record => <li className="unreadable" key={record.key}>
           <strong>{record.batchId ? `Batch ${record.batchId}` : "Record"} — unreadable</strong>
           <span>Kept in storage. Select a readable batch; no balance is claimed for this record.</span>

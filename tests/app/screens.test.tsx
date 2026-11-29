@@ -163,3 +163,10 @@ describe("screens: wired to the runtime", () => {
     expect(out).toContain(runtime.view().captions[0]!.text);
   });
 });
+
+describe("app screen: testing aids stay out of the worker's way", () => {
+  it("save-outcome simulations are hidden unless the demo flag is set", () => {
+    expect(html(viewFor("IDLE"))).not.toContain("Demo simulations");
+    expect(renderToString(<AppScreen view={viewFor("IDLE")} actions={actions} demo />)).toContain("Demo simulations");
+  });
+});

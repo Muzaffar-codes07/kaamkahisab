@@ -4,13 +4,17 @@ import type { AppActions, AppRuntime, AppView } from "./runtime";
 import { Captions, ConfirmControls, Heard, PrivacyNotice, StatusBanner, TalkButton } from "./screens";
 import { BatchActions, BatchList, Explanation, FigureSummary, Keypad, Readiness, Simulations } from "./panels";
 
+/** The save-outcome simulations are a testing aid: shown only when the address has ?demo. */
+function demoRequested(): boolean {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("demo");
+}
 export function App({ runtime }: { readonly runtime: AppRuntime }) {
   const view = useSyncExternalStore(runtime.subscribe, runtime.view, runtime.view);
-  return <AppScreen view={view} actions={runtime.actions} />;
+  return <AppScreen view={view} actions={runtime.actions} demo={demoRequested()} />;
 }
 
 /** The whole screen for one view. Pure, so it renders the same in tests and in the browser. */
-export function AppScreen({ view, actions }: { readonly view: AppView; readonly actions: AppActions }) {
+export function AppScreen({ view, actions, demo = false }: { readonly view: AppView; readonly actions: AppActions; readonly demo?: boolean }) {
   return (
     <main className="app">
       <header>
@@ -27,7 +31,7 @@ export function AppScreen({ view, actions }: { readonly view: AppView; readonly 
       <Keypad view={view} actions={actions} />
       <BatchList view={view} actions={actions} />
       <Explanation view={view} />
-      <Simulations view={view} actions={actions} />
+      {demo ? <Simulations view={view} actions={actions} /> : null}
       <PrivacyNotice />
     </main>
   );
