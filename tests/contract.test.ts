@@ -45,7 +45,6 @@ describe("contract", () => {
     ["store.readBatch", () => readBatch("3")],
     ["store.listBatches", () => listBatches()],
     ["store.subscribeToExternalChanges", () => subscribeToExternalChanges(() => {})],
-    ["speech.createSpeechAdapter", () => createSpeechAdapter({ lang: "hi-IN", onEvent: () => {} })],
   ];
   it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
     expect(call).toThrowError(/^not implemented$/);
@@ -59,5 +58,14 @@ describe("contract", () => {
     const next = transition(model, { type: "parsed", result: { kind: "replay" } });
     expect(next.model).toMatchObject(model);
     expect(next.effects).toEqual([]);
+  });
+  it("speech.createSpeechAdapter exposes its working capability and lifecycle API", () => {
+    const adapter = createSpeechAdapter({ lang: "hi-IN", onEvent: () => {} });
+    expect(adapter.capabilities()).toMatchObject({ recognition: false, synthesis: false, hindiVoices: [] });
+    expect(typeof adapter.start).toBe("function");
+    expect(typeof adapter.stop).toBe("function");
+    expect(typeof adapter.speak).toBe("function");
+    expect(typeof adapter.cancelSpeech).toBe("function");
+    adapter.dispose();
   });
 });
