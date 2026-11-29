@@ -161,19 +161,30 @@ describe("app runtime: events while the read-back is still speaking", () => {
     expect(runtime.view().model.pendingOperation).toBeNull();
   });
 
-  it("held speech: a correction mid read-back makes the first completion stale; only the new one opens consent", async () => {
+  it("superseded turn: a correction before the queued read-back starts means the old figures are never spoken", async () => {
+    const { runtime, speech } = makeRuntime();
+    runtime.dispatch(heard(SENTENCE)); // read-back for ₹6 queued, not yet started
+    runtime.dispatch(typed(700)); // corrected before it plays
+    await runtime.idle();
+    expect(speech.spoken).toHaveLength(1);
+    expect(speech.spoken[0]).toContain("ratePaise:700");
+    expect(runtime.view().captions[0]?.text).toBe(speech.spoken[0]);
+    expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+  });
+
+  it("superseded turn: a correction mid read-back cancels it; only the revised read-back opens consent", async () => {
     const speech = new FakeSpeech();
     speech.outcome = "hold";
     const { runtime } = makeRuntime({ speech });
     runtime.dispatch(heard(SENTENCE));
-    await Promise.resolve();
-    runtime.dispatch(typed(700)); // keypad correction while the first read-back plays
+    await Promise.resolve(); // the ₹6 read-back is now playing
+    runtime.dispatch(typed(700));
+    expect(speech.calls).toContain("cancelSpeech");
     const revised = runtime.view().model.draftRevision;
-    speech.finish(); // the first read-back ends: its completion is for the old revision
-    await new Promise((r) => setTimeout(r, 0));
-    expect(runtime.view().model.state).toBe("READBACK");
-    expect(runtime.view().model.confirmationRevision).toBeNull();
-    speech.finish(); // the revised read-back ends
+    await new Promise((r) => setTimeout(r, 0)); // the cancelled one settles; the ₹7 one starts
+    expect(runtime.view().model).toMatchObject({ state: "READBACK", confirmationRevision: null });
+    expect(speech.spoken.map((t) => t.includes("ratePaise:700"))).toEqual([false, true]);
+    speech.finish();
     await runtime.idle();
     expect(runtime.view().model).toMatchObject({ state: "AWAITING_CONFIRM", confirmationRevision: revised });
   });

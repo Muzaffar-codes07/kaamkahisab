@@ -32,7 +32,11 @@ export class FakeSpeech implements SpeechAdapter {
     if (this.outcome === "hold") return new Promise<void>((resolve, reject) => this.held.push({ resolve, reject }));
     return this.outcome === "resolve" ? Promise.resolve() : Promise.reject(new Error("synthesis-failed"));
   };
-  cancelSpeech = () => { this.calls.push("cancelSpeech"); };
+  /** Like the real adapter: cancelling settles the playing utterance by rejecting it. */
+  cancelSpeech = () => {
+    this.calls.push("cancelSpeech");
+    for (const h of this.held.splice(0)) h.reject(new Error("Speech cancelled"));
+  };
   dispose = () => { this.calls.push("dispose"); };
 }
 

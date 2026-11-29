@@ -102,6 +102,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let disposed = false;
   /** Replies are spoken strictly in order; each one waits for the one before. */
   let speechChain: Promise<void> = Promise.resolve();
+  /** Each turn that replaces the captions gets a new number; older turns' speech is dropped. */
+  let turn = 0;
 
   function update(patch: Partial<AppView>): void {
     view = { ...view, ...patch };
@@ -143,6 +145,17 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     // A new turn replaces the captions. The "no voice" notice is added under the read-back it
     // belongs to instead: in reduced mode she confirms by reading that caption.
     const newTurn = replies.some((r) => r.reply.replyId !== "tts_unavailable");
+    if (newTurn) {
+      // A superseded turn must not be heard: stop what is playing, skip what is queued.
+      turn += 1;
+      if (view.speaking) {
+        try {
+          ports.speech.cancelSpeech();
+        } catch (cause) {
+          fail(cause);
+        }
+      }
+    }
     update({ model: result.model, ...(newTurn ? { captions: [] } : {}) });
     for (const effect of result.effects) run(effect);
   }
@@ -196,11 +209,15 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     // A developer fallback is never spoken and is no read-back at all: the draft stays in
     // READBACK, so no consent can open until lane B formats the real text.
     if (caption.developerFallback) return;
+    const myTurn = turn;
     speechChain = speechChain.then(async () => {
-      if (disposed) return;
+      if (disposed || myTurn !== turn) return;
       const spoken = await speak(caption.text);
-      // Real read-back text on screen; if it couldn't be spoken, consent is reduced-function (still explicit).
-      if (isReadback && !disposed) dispatch({ type: "readback_completed", draftRevision, reducedFunction: !spoken });
+      // Only the current turn's read-back may complete. If it couldn't be spoken while its real
+      // text is on screen, consent is reduced-function (still explicit).
+      if (isReadback && !disposed && myTurn === turn) {
+        dispatch({ type: "readback_completed", draftRevision, reducedFunction: !spoken });
+      }
     });
   }
 
