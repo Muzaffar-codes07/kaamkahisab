@@ -253,6 +253,15 @@ describe("workflow: read-back and consent", () => {
     expect(h.all("apply")).toHaveLength(1);
   });
 
+  it("not understood after a press with no draft: the turn ends and the status leaves LISTENING", () => {
+    const h = new Harness();
+    h.send({ type: "listen", purpose: "create" });
+    expect(h.model.state).toBe("LISTENING");
+    h.send({ type: "parsed", result: { kind: "not_understood" } });
+    expect(h.model.lastReply?.replyId).toBe("not_understood");
+    expect(h.model.state).toBe("IDLE");
+  });
+
   it("not understood: the app says so and the draft is kept", () => {
     const h = readyToConfirm();
     const draft = h.model.draft;
