@@ -23,7 +23,7 @@ Edit only these three folders. Everything else belongs to Muzaffar or Vedanshu.
 ## Setup
 
 1. Install Node.js 24 (the repo's `.nvmrc` says 24), git, and Docker Desktop (you need it for the Mon 12:00 clean-clone test).
-2. Accept the GitHub invite, then clone `Muzaffar-codes07/kaamkahisab`.
+2. Clone the public repo: `git clone https://github.com/Muzaffar-codes07/kaamkahisab.git`. You don't need to wait for an invite.
 3. In the repo folder, run:
 
 | Command | What it does |
@@ -47,7 +47,7 @@ Everyone builds against the same numbers, exported as `WORKED_EXAMPLE` in `src/c
 You own the 24 language cases, P01 to P24, in `tests/fixtures/acceptance-inventory.json`. Each one shows up as a `todo` in `tests/parser/acceptance.test.ts`. Replace each todo with a real test as the code lands.
 
 - The expected answers are frozen. Never edit the fixture or its checksum. If you think an answer is wrong, tell Muzaffar; only a decision he records changes it.
-- The fixture describes meaning, not exact output shapes. Map each case onto the contract types. For example, P05's "ask for received" is `{ kind: "clarify", field: "receivedPaise", reason: "missing" }`.
+- The fixture describes meaning, not exact output shapes. Map each case onto the contract types. For example, P05's "ask for received" is `{ kind: "clarify", field: "receivedPaise", reason: "missing", fields: { pieces: 20, ratePaise: 600 } }`: the question keeps the values she already gave.
 
 ## When things are due
 
@@ -72,7 +72,7 @@ These come from `docs/test-sentences.md`. Log every attempt in `docs/test-log.md
 
 ## Pull requests and reviews
 
-- Work on a branch named `tuhin/<topic>` and open a PR into `main`. Nobody's agent pushes to `main`; Muzaffar merges.
+- Work on a branch named `tuhin/<topic>` and open a PR into `main`. If Muzaffar has added you as a collaborator, push the branch to the repo; otherwise fork it on GitHub, push to your fork and open the PR from there. Nobody's agent pushes to `main`; Muzaffar merges.
 - Keep PRs small and send them early. CI (install, typecheck, tests, build) must be green.
 - Muzaffar's Codex reviews your PRs as they arrive. Reviews recommend; Muzaffar decides.
 - Your Codex reviews each of Muzaffar's PRs within an hour of it arriving, including his workflow tests.

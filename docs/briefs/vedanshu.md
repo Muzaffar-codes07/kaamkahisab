@@ -42,7 +42,7 @@ Testing tip: localStorage isn't in the test environment by default. One way roun
 ## Setup
 
 1. Install Node.js 24 (the repo's `.nvmrc` says 24) and git.
-2. Accept the GitHub invite, then clone `Muzaffar-codes07/kaamkahisab`.
+2. Clone the public repo: `git clone https://github.com/Muzaffar-codes07/kaamkahisab.git`. You don't need to wait for an invite.
 3. In the repo folder, run:
 
 | Command | What it does |
@@ -77,7 +77,7 @@ You own the 12 money cases in `tests/fixtures/acceptance-inventory.json`: arithm
 | Sun 19:30 to 21:00 | Once the core flow is on `main`, run the app in Chrome on your laptop and speak your 4 test sentences (below). |
 | Sun 20:00 | `explain(batch)`: the Hisaab samjhao rows from a saved batch (pieces × rate, minus received, equals remaining). Tuhin turns them into the spoken sentence, and Muzaffar shows them on screen. |
 
-Your deck tasks (draft v1 by Sun 23:00, final PDF by Mon 18:00) are in the team plan.
+Your deck tasks are in the team plan: draft v1 by Sun 23:00, a draft to Muzaffar's Codex by Mon 10:00, and the finished PDF by Mon 16:30 for its 17:00 check.
 
 ## Your 4 test sentences
 
@@ -92,7 +92,7 @@ These come from `docs/test-sentences.md`. Log every attempt in `docs/test-log.md
 
 ## Pull requests and reviews
 
-- Work on a branch named `vedanshu/<topic>` and open a PR into `main`. Nobody's agent pushes to `main`; Muzaffar merges.
+- Work on a branch named `vedanshu/<topic>` and open a PR into `main`. If Muzaffar has added you as a collaborator, push the branch to the repo; otherwise fork it on GitHub, push to your fork and open the PR from there. Nobody's agent pushes to `main`; Muzaffar merges.
 - Keep PRs small and send them early. CI (install, typecheck, tests, build) must be green.
 - Muzaffar's Codex reviews your PRs as they arrive. Reviews recommend; Muzaffar decides.
 - Never put keys, secrets or `.env` files in the repo.

@@ -33,8 +33,8 @@ Run them once the core flow is on `main` (Sun 19:30 to 21:00). Before that, Muza
 
 ## Log template
 
-Copy one row per attempt into `docs/test-log.md` (one shared file; append, never rewrite earlier rows).
+The row below is a made-up example of the format. Copy one row per real attempt into `docs/test-log.md` (one shared file; append, never rewrite earlier rows).
 
 | When (IST) | Commit | Device and browser | Tester | ID | What the app heard | What it did | Pass/fail | Fallback used | Notes |
 |---|---|---|---|---|---|---|---|---|---|
-| 2026-11-29 19:40 | abc1234 | Pixel 7, Chrome 142 | Tuhin | P13 | sau piece diye chhe rupaye har piece sau rupaye mile | Draft 100 / ₹6 / ₹100, ₹500 left | pass | none | |
+| EXAMPLE ONLY, not a real run | abc1234 | Android phone, Chrome | Tuhin | P13 | sau piece diye chhe rupaye har piece sau rupaye mile | Draft 100 / ₹6 / ₹100, ₹500 left | pass | none | Illustrates the format; not executed |
