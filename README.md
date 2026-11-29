@@ -2,7 +2,16 @@
 
 A worker-held spoken wage card. A home-based garment worker says, in Hindi, how many pieces she handed over, the rate per piece and what she was paid. The app reads everything back, saves it only after she says "haan", and can explain her own calculation on demand.
 
-**Status:** the foundation is in place: the shared contract, the 44 designed acceptance cases, a speech test page and a Docker start. The parser, money and saving, and workflow parts are being built now; until they land, the main page is a placeholder.
+**Status:** all three parts are built and joined, and the full test suite passes. The core flow has been run end to end with a real microphone on an Android phone in Chrome (see [`docs/test-log.md`](docs/test-log.md)).
+
+## What it does
+
+1. She holds the talk button and says the batch, for example "Bees piece diye, chhe rupaye har piece, chaalis rupaye mile".
+2. The app reads the figures and the balance back in Hindi: "आपने बताया: बीस पीस, छह रुपये हर पीस, चालीस रुपये मिले। आपके हिसाब से अस्सी रुपये बाकी। सही है?"
+3. She corrects any figure by voice, or says "haan, sahi hai". Nothing is saved before that.
+4. Later she can pick a saved batch and ask for the remaining balance, add a payment, or say "hisaab samjhao" to hear the calculation step by step.
+
+If a figure is missing or unclear, the app asks for that one figure and keeps the others. A typed keypad does the same job when speech isn't available; typed figures also need her read-back confirmation.
 
 ## Run it with Docker
 
@@ -36,7 +45,8 @@ On Windows, run tests through `npm test`. It starts vitest with an upper-case dr
 
 ## Speech and privacy
 
-- **Hearing:** the app uses the browser's own speech recognition, set to Hindi (`hi-IN`). Chrome only allows the microphone on `localhost` or HTTPS. To test on an Android phone, use Chrome's USB port forwarding (`chrome://inspect`) so the phone opens the laptop's `localhost`.
+- **Hearing:** the app uses the browser's own speech recognition, set to Hindi (`hi-IN`). Use Chrome: Brave turns the speech service off, so the talk button does nothing there. Chrome only allows the microphone on `localhost` or HTTPS.
+- **Speaking:** replies are written in Devanagari and spoken with the browser's Hindi voice. If a reply can't be spoken, it stays on screen as a caption and she confirms from that.
 - **Where speech is processed:** the browser may send her audio to its speech service, and spoken replies may use a network voice. So spoken figures can leave the device, even though saved records don't.
 - **Saved records:** they stay in this browser's `localStorage`, one JSON value per batch. There is no account, no backup and no encryption, and anyone holding the unlocked phone can see them. Clearing the browser's data deletes them.
 - **What is not used:** no language model decides values, totals, confirmation or success. Every calculation is plain code on whole paise.
@@ -60,4 +70,18 @@ The parts talk only through the types in [`src/contract.ts`](src/contract.ts). E
 
 ## Testing with real speech
 
+**On an Android phone,** with USB debugging on and the phone plugged in:
+
+1. Run `npm run dev` on the laptop.
+2. Forward the port, either with `adb reverse tcp:5173 tcp:5173` or with Chrome's port forwarding at `chrome://inspect/#devices` (5173 → localhost:5173).
+3. Open http://localhost:5173 in Chrome on the phone and allow the microphone.
+
+If the page is blank after pulling new packages, restart the dev server with `npm run dev -- --force`.
+
 [`docs/test-sentences.md`](docs/test-sentences.md) lists 12 sentences to speak into a real microphone, four per person, each tied to an acceptance case. Every attempt is logged in [`docs/test-log.md`](docs/test-log.md). Typed or injected transcripts don't count as voice runs.
+
+## Known limits
+
+- **Choosing a batch by voice:** when the app asks "which batch?", saying only the number isn't understood yet. Tap the batch in the list instead.
+- **Per-dozen or per-hundred rates:** these aren't converted. The app says so and asks for the rate per piece.
+- **One phone, one browser:** records live only in the browser that saved them. There is no sync or backup.
