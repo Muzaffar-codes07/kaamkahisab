@@ -220,6 +220,21 @@ input[aria-invalid="true"] { border-color: var(--bad-text); }
 .total-owed span { font-weight: 600; }
 .total-owed strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 .total-owed small { grid-column: 1 / -1; color: var(--muted); }
+
+.share-batch { display: grid; gap: 8px; }
+.share-batch h2 { margin: 0; }
+.statement {
+  margin: 0;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  font: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.share-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.backup > p { margin: 8px 0; color: var(--muted); }
+.backup .restore { display: grid; gap: 6px; margin-top: 8px; font-weight: 600; }
 .batch-list li > button[aria-pressed="true"] { border: 2px solid var(--accent); }
 .batch-list .unreadable {
   padding: 10px 14px;

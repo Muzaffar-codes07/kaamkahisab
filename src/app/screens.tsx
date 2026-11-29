@@ -100,8 +100,8 @@ export function PrivacyNotice() {
       <p>
         Aapki aawaz browser ki speech service ko ja sakti hai, aur app ke bole gaye jawab (unke number bhi)
         network voice se bole ja sakte hain. Isliye bole gaye hisaab ke number phone se bahar ja sakte hain.
-        Saved hisaab sirf is phone ke browser mein rehta hai — koi account, backup ya encryption nahi.
-        Browser data saaf karne se hisaab mit jaayega.
+        Saved hisaab sirf is phone ke browser mein rehta hai — koi account ya encryption nahi.
+        Browser data saaf karne se hisaab mit jaayega, isliye "Hisaab ka backup" se file bana kar rakhiye.
       </p>
     </aside>
   );

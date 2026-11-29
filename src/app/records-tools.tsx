@@ -1,0 +1,111 @@
+// Lane A record tools: share one batch's statement (WhatsApp or any app) and back up / restore
+// every saved batch as a file. Nothing here changes a figure; restore re-verifies every record.
+import { useState } from "react";
+import type { Batch } from "../contract";
+import type { RestoreSummary } from "../store/backup";
+import { formatPaise } from "./keypad";
+import { remainingOf } from "./panels";
+import type { AppActions, AppView } from "./runtime";
+
+function hindiDate(value: string): string {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("hi-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(date) : "";
+}
+
+/** The written statement she can send to the contractor or keep as proof. Figures only from the saved record. */
+export function batchStatement(batch: Batch): string {
+  const remaining = remainingOf(batch);
+  const gross = remaining === null ? null : batch.pieces * batch.ratePaise;
+  const lines = [
+    `KaamKaHisab · बैच ${batch.id}${hindiDate(batch.createdAt) ? ` · ${hindiDate(batch.createdAt)}` : ""}`,
+    `${batch.pieces} पीस × ${formatPaise(batch.ratePaise)} = ${gross === null ? "—" : formatPaise(gross)}`,
+    `मिले: ${formatPaise(batch.receivedPaise)}`,
+    `बाकी: ${remaining === null ? "—" : formatPaise(remaining)}`,
+  ];
+  if (batch.rejectedCount > 0) lines.push(`रिजेक्ट: ${batch.rejectedCount} पीस (पैसे नहीं कटे)`);
+  return lines.join("\n");
+}
+
+type Browser = {
+  readonly navigator?: { share?: (data: { title?: string; text?: string }) => Promise<void>; clipboard?: { writeText: (text: string) => Promise<void> } };
+  readonly open?: (url: string, target?: string, features?: string) => unknown;
+};
+const browser = (): Browser => (typeof window === "undefined" ? {} : (window as unknown as Browser));
+
+/** The phone's share sheet when it has one (WhatsApp is listed there); otherwise WhatsApp directly. */
+export async function shareStatement(text: string, b: Browser = browser()): Promise<"shared" | "opened" | "cancelled"> {
+  if (b.navigator?.share) {
+    try { await b.navigator.share({ title: "KaamKaHisab", text }); return "shared"; }
+    catch { return "cancelled"; } // she closed the share sheet
+  }
+  b.open?.(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  return "opened";
+}
+
+export function ShareBatch({ view }: { readonly view: AppView }) {
+  const [note, setNote] = useState<string | null>(null);
+  const list = view.batches, id = view.model.selectedBatchId;
+  const batch = list?.status === "READABLE" && id ? list.batches.find((b) => b.id === id) : undefined;
+  if (!batch) return null;
+  const text = batchStatement(batch);
+  return <section className="share-batch" aria-labelledby="share-heading">
+    <h2 id="share-heading">बैच {batch.id} का हिसाब भेजिए</h2>
+    <pre className="statement" lang="hi">{text}</pre>
+    <div className="share-actions">
+      <button type="button" onClick={() => { void shareStatement(text).then((r) => setNote(r === "cancelled" ? null : "भेजने के लिए खुल गया।")); }}>WhatsApp पर भेजें</button>
+      <button type="button" onClick={() => {
+        const clip = browser().navigator?.clipboard;
+        if (!clip) { setNote("कॉपी नहीं हो सका।"); return; }
+        void clip.writeText(text).then(() => setNote("कॉपी हो गया।"), () => setNote("कॉपी नहीं हो सका।"));
+      }}>कॉपी करें</button>
+    </div>
+    {note ? <p role="status">{note}</p> : null}
+  </section>;
+}
+
+export function restoreMessage(summary: RestoreSummary): string {
+  if (summary.status === "INVALID") return "यह KaamKaHisab की बैकअप फ़ाइल नहीं है। कुछ नहीं बदला।";
+  if (summary.status === "UNAVAILABLE") return "इस ब्राउज़र में बैकअप वापस नहीं लाया जा सका। कुछ नहीं बदला।";
+  const parts = [`${summary.added} बैच वापस आए`];
+  if (summary.alreadyHere) parts.push(`${summary.alreadyHere} पहले से यहीं थे`);
+  if (summary.conflicts) parts.push(`${summary.conflicts} बैच इसी नंबर के अलग बैच से टकराए, उन्हें छोड़ दिया (यहाँ वाले नहीं बदले)`);
+  if (summary.invalid) parts.push(`${summary.invalid} रिकॉर्ड जाँच में सही नहीं निकले, उन्हें नहीं जोड़ा`);
+  return `${parts.join("; ")}।`;
+}
+
+function download(json: string, now: Date = new Date()): void {
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  const day = (n: number) => String(n).padStart(2, "0");
+  // The phone's own date, so a backup made at 5 am in India isn't named after yesterday (UTC).
+  a.download = `kaamkahisab-backup-${now.getFullYear()}-${day(now.getMonth() + 1)}-${day(now.getDate())}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function Backup({ actions }: { readonly actions: Pick<AppActions, "exportBackup" | "importBackup"> }) {
+  const [note, setNote] = useState<string | null>(null);
+  return <details className="backup">
+    <summary>हिसाब का बैकअप</summary>
+    <p>फ़ोन बदलें या ब्राउज़र साफ़ करें, तो हिसाब इस फ़ाइल से वापस आ जाएगा। फ़ाइल अपने पास, या WhatsApp पर खुद को भेजकर रखिए।</p>
+    <button type="button" onClick={() => {
+      const result = actions.exportBackup();
+      if (result.status !== "OK") { setNote("बैकअप नहीं बन सका।"); return; }
+      download(result.json);
+      setNote(`${result.count} बैच की फ़ाइल बन गई${result.skipped ? ` (${result.skipped} पढ़े न जा सकने वाले रिकॉर्ड शामिल नहीं)` : ""}।`);
+    }}>बैकअप फ़ाइल बनाइए</button>
+    <label className="restore">बैकअप फ़ाइल से वापस लाइए
+      <input type="file" accept="application/json,.json" onChange={(event) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (!file) return;
+        void file.text().then((text) => setNote(restoreMessage(actions.importBackup(text))), () => setNote("फ़ाइल पढ़ी नहीं जा सकी। कुछ नहीं बदला।"));
+      }} />
+    </label>
+    {note ? <p role="status">{note}</p> : null}
+  </details>;
+}
