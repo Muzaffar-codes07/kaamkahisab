@@ -25,6 +25,11 @@ runtime = createAppRuntime({
 });
 releaseOnFocusLoss(window, document, runtime.actions);
 
+// Installable and opens offline (see public/sw.js). Only in the built app: a dev server is never cached.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => { /* the app works without it */ }); });
+}
+
 createRoot(rootElement).render(
   <StrictMode>
     <App runtime={runtime} />
