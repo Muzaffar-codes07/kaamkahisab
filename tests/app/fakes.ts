@@ -15,8 +15,12 @@ export class FakeSpeech implements SpeechAdapter {
   readonly calls: string[] = [];
   readonly spoken: string[] = [];
   voices: SpeechCapabilities["hindiVoices"] = [{ voiceURI: "hi-voice", name: "Hindi", lang: "hi-IN", localService: true }];
-  /** "resolve" finishes speaking; "reject" fails it. */
-  outcome: "resolve" | "reject" = "resolve";
+  /** "resolve" finishes speaking; "reject" fails it; "hold" waits for finish()/fail(). */
+  outcome: "resolve" | "reject" | "hold" = "resolve";
+  private held: { resolve: () => void; reject: (e: Error) => void }[] = [];
+  /** Ends the oldest held utterance. */
+  finish = () => this.held.shift()?.resolve();
+  fail = () => this.held.shift()?.reject(new Error("synthesis-failed"));
   onEvent: (event: SpeechEvent) => void = () => {};
 
   capabilities = (): SpeechCapabilities => ({ recognition: true, synthesis: true, hindiVoices: this.voices });
@@ -25,6 +29,7 @@ export class FakeSpeech implements SpeechAdapter {
   speak = (text: string, voiceURI: string): Promise<void> => {
     this.calls.push(`speak:${voiceURI}`);
     this.spoken.push(text);
+    if (this.outcome === "hold") return new Promise<void>((resolve, reject) => this.held.push({ resolve, reject }));
     return this.outcome === "resolve" ? Promise.resolve() : Promise.reject(new Error("synthesis-failed"));
   };
   cancelSpeech = () => { this.calls.push("cancelSpeech"); };

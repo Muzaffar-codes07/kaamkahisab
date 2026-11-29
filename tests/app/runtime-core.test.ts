@@ -105,9 +105,10 @@ describe("app runtime: parts not built yet", () => {
     expect(view.captions[0]).toMatchObject({ replyId: "readback", developerFallback: true });
     expect(view.captions[0]?.text.startsWith("[dev] readback")).toBe(true);
     expect(speech.spoken).toEqual([]);
-    // The unspoken read-back counts as reduced function: consent is still explicit only.
-    expect(view.model.state).toBe("AWAITING_CONFIRM");
-    expect(view.model.pendingOperation).toBeNull();
+    // A developer caption is no read-back: consent never opens, even for an explicit "haan".
+    expect(view.model.state).toBe("READBACK");
+    runtime.dispatch({ type: "parsed", result: { kind: "confirm" } });
+    expect(runtime.view().model.pendingOperation).toBeNull();
   });
 
   it("parser not ready: the part is reported, nothing crashes and the conversation stays put", async () => {
@@ -139,6 +140,54 @@ describe("app runtime: parts not built yet", () => {
   it("developer fallback text lists the reply and its values", () => {
     expect(developerFallback("clarify_field", { field: "receivedPaise", reason: "missing" }))
       .toBe("[dev] clarify_field field=receivedPaise reason=missing");
+  });
+});
+
+describe("app runtime: events while the read-back is still speaking", () => {
+  const typed = (ratePaise: number) => ({ type: "typed_fields", fields: { ratePaise } }) as const;
+
+  it("held speech: a 'haan' heard mid read-back is judged in READBACK and saves nothing", async () => {
+    const speech = new FakeSpeech();
+    speech.outcome = "hold";
+    const { runtime } = makeRuntime({ speech });
+    runtime.dispatch(heard(SENTENCE));
+    await Promise.resolve();
+    runtime.dispatch(heard("haan", 1));
+    runtime.dispatch({ type: "parsed", result: { kind: "confirm" } });
+    expect(runtime.view().model.state).toBe("READBACK");
+    speech.finish();
+    await runtime.idle();
+    expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+    expect(runtime.view().model.pendingOperation).toBeNull();
+  });
+
+  it("held speech: a correction mid read-back makes the first completion stale; only the new one opens consent", async () => {
+    const speech = new FakeSpeech();
+    speech.outcome = "hold";
+    const { runtime } = makeRuntime({ speech });
+    runtime.dispatch(heard(SENTENCE));
+    await Promise.resolve();
+    runtime.dispatch(typed(700)); // keypad correction while the first read-back plays
+    const revised = runtime.view().model.draftRevision;
+    speech.finish(); // the first read-back ends: its completion is for the old revision
+    await new Promise((r) => setTimeout(r, 0));
+    expect(runtime.view().model.state).toBe("READBACK");
+    expect(runtime.view().model.confirmationRevision).toBeNull();
+    speech.finish(); // the revised read-back ends
+    await runtime.idle();
+    expect(runtime.view().model).toMatchObject({ state: "AWAITING_CONFIRM", confirmationRevision: revised });
+  });
+
+  it("held speech: a read-back that ends after dispose sends nothing", async () => {
+    const speech = new FakeSpeech();
+    speech.outcome = "hold";
+    const { runtime } = makeRuntime({ speech });
+    runtime.dispatch(heard(SENTENCE));
+    await Promise.resolve();
+    runtime.dispose();
+    speech.finish();
+    await runtime.idle();
+    expect(runtime.view().model.state).toBe("READBACK");
   });
 });
 

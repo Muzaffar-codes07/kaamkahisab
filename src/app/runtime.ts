@@ -193,10 +193,13 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     }
     update({ captions: [...view.captions, caption] });
     const isReadback = reply.replyId === "readback";
+    // A developer fallback is never spoken and is no read-back at all: the draft stays in
+    // READBACK, so no consent can open until lane B formats the real text.
+    if (caption.developerFallback) return;
     speechChain = speechChain.then(async () => {
       if (disposed) return;
-      // The developer fallback is never spoken; without a spoken read-back consent is reduced-function.
-      const spoken = caption.developerFallback ? false : await speak(caption.text);
+      const spoken = await speak(caption.text);
+      // Real read-back text on screen; if it couldn't be spoken, consent is reduced-function (still explicit).
       if (isReadback && !disposed) dispatch({ type: "readback_completed", draftRevision, reducedFunction: !spoken });
     });
   }
