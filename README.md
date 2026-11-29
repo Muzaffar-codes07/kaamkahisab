@@ -25,6 +25,7 @@ The first run builds the image, and the build runs the typecheck, the tests and 
 
 - the app: http://localhost:8080
 - the speech test page: http://localhost:8080/speech-test.html
+- the speech test page on GitHub Pages: `/kaamkahisab/speech-test.html`
 
 To check that both pages are served, run `node scripts/smoke.mjs http://localhost:8080` while it's up. Stop it with `docker compose down`.
 
