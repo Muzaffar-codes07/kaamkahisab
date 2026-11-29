@@ -33,10 +33,25 @@ export function tokenize(text: string): string[] {
   t = t.replace(/[₹?!:"'`()[\]{}“”‘’…—–\-_/\\]/g, " ");
   t = t.replace(/(\d)(?=[^\d\s.])/g, "$1 ").replace(/([^\d\s.])(?=\d)/g, "$1 ");
   // The recogniser runs "har piece" together ("हरपीज", "हर्पीज"); read it as the two words.
-  return t.split(/\s+/).filter(Boolean).flatMap((w) => (RUN_TOGETHER.has(w) ? ["हर", "पीस"] : [w]));
+  return t.split(/\s+/).filter(Boolean).flatMap((w) => (RUN_TOGETHER.has(w) ? ["हर", "पीस"] : splitFusedYa(w)));
+}
+
+/** Chrome fuses "<number> या" into one word: "साथिया" (साथ या), "सातिया", "छेया". Split it back, so
+ * "या" still marks two alternatives and neither number is picked alone. Only when what is left is a
+ * number word, so दिया, आया, नया and रुपया are never split. */
+function splitFusedYa(word: string): string[] {
+  if (!word.endsWith(YA) || word === YA) return [word];
+  const stem = word.slice(0, -YA.length);
+  for (const candidate of stem.endsWith(I_MATRA) ? [stem, stem.slice(0, -I_MATRA.length)] : [stem]) {
+    const n = candidate ? numberWord(candidate) : undefined;
+    if (n?.kind === "unit" || n?.kind === "confusable") return [candidate, YA];
+  }
+  return [word];
 }
 
 const MINUS: ReadonlySet<string> = new Set(["minus", "माइनस"]);
+const YA = "या".normalize("NFC");
+const I_MATRA = "\u093F"; // ि, as in "साथिया"
 const RUN_TOGETHER: ReadonlySet<string> = new Set(
   ["हरपीज", "हर्पीज", "हरपीस", "हर्पीस", "harpiece", "harpeez"].map((w) => w.normalize("NFC")),
 );

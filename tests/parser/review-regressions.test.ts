@@ -404,3 +404,28 @@ describe("phone transcripts from the 29 Nov runs (PR #41 notes)", () => {
     expect(parse("unke saath bees piece diye, chhe rupaye har piece, chaalis rupaye mile", idle()).kind).toBe("clarify");
   });
 });
+
+describe("Chrome fuses \"<number> या\" into one word (phone log 29 Nov 23:40:19)", () => {
+  it.each(["साथिया आठ रूपए हर पीस", "सातिया आठ रुपए हर पीस", "छेया सात रुपए हर पीस"])(
+    "during the read-back, \"%s\" asks which rate and drops the old one, never picks one", (utterance) => {
+      const r = parse(utterance, confirming());
+      expect(r).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "ambiguous" });
+      if (r.kind === "clarify") expect(r.fields).not.toHaveProperty("ratePaise");
+    });
+  it.each(["छेया सात", "सातिया आठ"])("answering the rate question, \"%s\" asks again (P10)", (utterance) => {
+    expect(parse(utterance, asked("ratePaise"))).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "ambiguous" });
+  });
+  it("end to end: \"साथिया आठ रूपए हर पीस\" during the read-back saves nothing on \"haan\"", () => {
+    withMemoryStorage(() => {
+      const m = speak(["Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", "साथिया आठ रूपए हर पीस", "haan"]);
+      expect(m.draft?.values.ratePaise).toBeUndefined();
+      expect(readBatch("1")).toEqual({ status: "ABSENT" });
+    });
+  });
+  it("words that only end in या are never split: दिया, रुपया, आया", () => {
+    expect(parse("20 पीस दिया 6 रुपया हर पीस 40 रुपया मिला", idle()))
+      .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+    expect(parse("बीस पीस आया", idle())).toMatchObject({ kind: "incoming_or_handed_over", fields: { pieces: 20 } });
+    expect(parse("डेढ़ रुपया", asked("ratePaise"))).toMatchObject({ kind: "draft", fields: { ratePaise: 150 } });
+  });
+});
