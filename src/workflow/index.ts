@@ -157,21 +157,26 @@ function onFinalTranscript(m: ControllerModel, t: { sessionId: string; segmentId
 function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): ControllerTransition {
   switch (r.kind) {
     case "draft":
+      // With an amend open, a target-less answer or correction changes that same amendment.
+      if (r.target === null && isOpenAmendDraft(m) && (r.intent === "correct" || answering(m))) {
+        return amendCorrection(m, r.fields, "voice", deps);
+      }
       if (r.intent === "create" && r.target === null) return onDraftFields(m, r.fields, "voice", answering(m), deps);
       if (r.intent === "correct" && r.target === null && isOpenCreateDraft(m)) {
         return onDraftFields(m, r.fields, "voice", true, deps);
       }
-      if (r.intent === "correct" && r.target === null && isOpenAmendDraft(m)) {
-        return amendCorrection(m, r.fields, "voice", deps);
-      }
       return onTargetIntent(m, r, deps);
     case "clarify": {
       if (inFlight(m)) return stay(m);
+      // The amendment keeps its kind, base revision and batch while the question is asked.
+      if (isOpenAmendDraft(m)) return ask(m, r.field, r.reason);
       const draft = mergeCreateDraft(m, r.fields, "voice", answering(m));
       return ask(bump(m, draft), r.field, r.reason);
     }
     case "unsupported_rate_basis": {
       if (inFlight(m)) return stay(m);
+      if (isOpenAmendDraft(m)) return sayAll({ ...m, state: "DRAFT", confirmationRevision: null, requestedField: "ratePaise" },
+        [reply("unsupported_rate_basis", { basis: r.basis })]);
       const { ratePaise: _drop, ...rest } = r.fields;
       const draft = mergeCreateDraft(m, rest, "voice", answering(m));
       const next = { ...bump(m, draft), state: "DRAFT" as const, requestedField: "ratePaise" as const };
@@ -263,9 +268,15 @@ function onReplay(m: ControllerModel, deps: WorkflowDeps): ControllerTransition 
 // ── Saved batches: targets, amends, queries, cancel ─────────────────────────
 
 function onSelectBatch(m: ControllerModel, batchId: BatchId, deps: WorkflowDeps): ControllerTransition {
+  if (inFlight(m)) return stay({ ...m, selectedBatchId: batchId });
+  const draftTarget = m.draft?.target?.kind === "selected" ? m.draft.target.batchId : null;
+  if (isOpenAmendDraft(m) && draftTarget !== batchId) {
+    // Choosing another batch abandons the amendment of this one: no earlier "haan" may apply it.
+    return say({ ...clearDraft(m, "IDLE"), selectedBatchId: batchId, awaitingBatch: null }, reply("cancelled", {}));
+  }
   const selected: ControllerModel = { ...m, selectedBatchId: batchId };
   const pending = m.awaitingBatch;
-  if (!pending || inFlight(m)) return stay(selected);
+  if (!pending) return stay(selected);
   // Her explicit selection answers "which batch?": the waiting intent resumes on it.
   const target: BatchTarget = { kind: "selected", batchId };
   return onTargetIntent({ ...selected, awaitingBatch: null, requestedField: null }, { ...pending, target }, deps);
@@ -294,10 +305,12 @@ function resolveBatch(m: ControllerModel, target: BatchTarget | null, r: TargetI
     const list = deps.listBatches();
     if (list.status !== "READABLE") return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
     const hits = list.batches.filter((b) => b.id.toLowerCase() === ref);
-    if (hits.length === 0 && list.unreadable.some((u) => u.batchId?.toLowerCase() === ref)) {
-      return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
+    const bad = list.unreadable.filter((u) => u.batchId?.toLowerCase() === ref);
+    // Unreadable records count as matches too: a reference is resolved only if it fits exactly one record.
+    if (hits.length === 0 && bad.length === 1) return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
+    if (hits.length + bad.length !== 1) {
+      return { ok: false, transition: askBatch(m, r, hits.length + bad.length === 0 ? "invalid" : "ambiguous") };
     }
-    if (hits.length !== 1) return { ok: false, transition: askBatch(m, r, hits.length === 0 ? "invalid" : "ambiguous") };
     id = hits[0]!.id;
   } else id = m.selectedBatchId;
   // No reference and no selection: ask, even when only one batch exists.
@@ -360,10 +373,21 @@ function startAmend(m: ControllerModel, r: TargetIntent, batch: Batch, deps: Wor
 function amendCorrection(m: ControllerModel, fields: DraftFields, source: "voice" | "typed", deps: WorkflowDeps): ControllerTransition {
   const d = m.draft;
   if (!d || d.kind === "create") return stay(m);
-  const field = d.kind === "correct_rate" ? "ratePaise" : d.kind === "set_rejected" ? "rejectedCount" : null;
-  const value = field ? fields[field] : undefined;
-  if (field === null || value === undefined) return ask({ ...m, confirmationRevision: null }, "correction_field", "ambiguous");
-  const values: DraftValues = { ...d.values, [field]: value, source: d.values.source === "typed" ? "typed" : source };
+  const kept = d.values.source === "typed" ? "typed" : source;
+  if (d.kind === "add_payment") {
+    // Asked "how much was paid?": the answer replaces this payment's amount, added once to the saved receipt.
+    const delta = fields.receivedPaise;
+    if (delta === undefined) return ask({ ...m, confirmationRevision: null }, "correction_field", "ambiguous");
+    const savedReceived = (d.values.receivedPaise ?? 0) - (d.paymentDeltaPaise ?? 0);
+    if (!Number.isSafeInteger(delta) || delta <= 0) {
+      return ask(bump(m, { ...d, values: { ...d.values, receivedPaise: savedReceived }, paymentDeltaPaise: null }), "receivedPaise", "invalid");
+    }
+    return checkDraft(bump(m, { ...d, paymentDeltaPaise: delta, values: { ...d.values, receivedPaise: savedReceived + delta, source: kept } }), deps);
+  }
+  const field = d.kind === "correct_rate" ? "ratePaise" : "rejectedCount";
+  const value = fields[field];
+  if (value === undefined) return ask({ ...m, confirmationRevision: null }, "correction_field", "ambiguous");
+  const values: DraftValues = { ...d.values, [field]: value, source: kept };
   return checkDraft(bump(m, { ...d, values }), deps);
 }
 

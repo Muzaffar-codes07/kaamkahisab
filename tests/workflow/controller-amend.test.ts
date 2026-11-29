@@ -149,6 +149,64 @@ describe("workflow: amending a saved batch", () => {
   });
 });
 
+describe("workflow: amendments keep their batch (S3 check fixes)", () => {
+  const clarify = (field: string, fields: object = {}): WorkflowEvent =>
+    ({ type: "parsed", result: { kind: "clarify", field, reason: "ambiguous", fields } as never });
+  const answer = (fields: object): WorkflowEvent =>
+    ({ type: "parsed", result: { kind: "draft", intent: "create", fields, target: null } });
+
+  it("clarification: a question during a rate amendment keeps its kind, base revision and batch", () => {
+    const { deps, h } = withBatch3();
+    h.send(correct({ ratePaise: 700 }, spoken("3")), done(1), clarify("ratePaise"));
+    expect(h.model.draft).toMatchObject({ kind: "correct_rate", target: { kind: "selected", batchId: "3" }, baseRevision: 1 });
+    expect(h.model).toMatchObject({ state: "DRAFT", requestedField: "ratePaise", confirmationRevision: null });
+    h.send(haan);
+    expect(h.all("apply")).toHaveLength(0);
+    h.send(answer({ ratePaise: 650 }));
+    expect(h.model.lastReply?.values).toMatchObject({ kind: "correct_rate", batchId: "3", ratePaise: 650 });
+    expect(confirmAndSave(h, deps)).toMatchObject({ kind: "correct_rate", batchId: "3", expectedRevision: 1, payload: { ratePaise: 650 } });
+  });
+
+  it("selection: choosing another batch abandons the open amendment; the old 'haan' applies nothing", () => {
+    const { deps, h } = withBatch3();
+    deps.store.seed(savedBatch("4", { pieces: 10, rejectedCount: 0, ratePaise: 500, receivedPaise: 0, source: "voice" }));
+    h.send({ type: "select_batch", batchId: "3" }, pay(5000), done(1), { type: "select_batch", batchId: "4" }, haan);
+    expect(h.all("apply")).toHaveLength(0);
+    expect(h.model).toMatchObject({ state: "IDLE", draft: null, selectedBatchId: "4" });
+    expect(h.model.lastReply?.replyId).toBe("cancelled");
+  });
+
+  it("selection: re-selecting the amendment's own batch keeps it", () => {
+    const { h } = withBatch3();
+    h.send({ type: "select_batch", batchId: "3" }, pay(5000), done(1), { type: "select_batch", batchId: "3" });
+    expect(h.model).toMatchObject({ state: "AWAITING_CONFIRM", confirmationRevision: 1 });
+  });
+
+  it("payment amount: the answer to 'how much was paid?' becomes this payment, added once", () => {
+    const { deps, h } = withBatch3();
+    h.send(pay(0, spoken("3")));
+    expect(h.model).toMatchObject({ state: "DRAFT", requestedField: "receivedPaise" });
+    h.send(answer({ receivedPaise: 5000 }));
+    expect(h.model.lastReply?.values).toMatchObject({ kind: "add_payment", batchId: "3", deltaPaise: 5000, receivedPaise: 9000, remainingPaise: 3000 });
+    expect(confirmAndSave(h, deps)).toMatchObject({ kind: "add_payment", payload: { deltaPaise: 5000 } });
+  });
+
+  it("payment amount: correcting a too-large payment replaces the delta rather than stacking it", () => {
+    const { h } = withBatch3();
+    h.send(pay(9000, spoken("3")), answer({ receivedPaise: 2000 }));
+    expect(h.model.lastReply?.values).toMatchObject({ deltaPaise: 2000, receivedPaise: 6000, remainingPaise: 6000 });
+  });
+
+  it("spoken reference: one readable match plus an unreadable record with the same ID is ambiguous", () => {
+    const { deps, h } = withBatch3();
+    deps.store.seed(savedBatch("b7", { pieces: 10, rejectedCount: 0, ratePaise: 500, receivedPaise: 0, source: "voice" }));
+    deps.store.corrupt("B7"); // a second record whose ID also case-folds to "b7"
+    h.send(pay(5000, spoken("B7")));
+    expect(h.model.lastReply).toEqual({ replyId: "clarify_field", values: { field: "batch", reason: "ambiguous" } });
+    expect(h.model.draft).toBeNull();
+  });
+});
+
 describe("workflow: queries never mutate", () => {
   it("query: the balance comes from the canonical saved batch and nothing is written", () => {
     const { deps, h } = withBatch3();
