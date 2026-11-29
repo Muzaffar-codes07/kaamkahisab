@@ -8,6 +8,7 @@ import { apply, listBatches, lookup, subscribeToExternalChanges } from "../store
 import { App } from "./App";
 import { createAppRuntime, type AppRuntime } from "./runtime";
 import { releaseOnFocusLoss } from "./focus";
+import "./app.css";
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing #root element");
