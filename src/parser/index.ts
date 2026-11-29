@@ -201,6 +201,11 @@ function decide(words: string, context: ParseContext): ParseResult {
     return built.ok ? { kind: "incoming_or_handed_over", fields: built.fields } : built.result;
   }
   const deltas = items.filter((i) => i.role === "delta");
+  // An extra payment plus a rate change, with no piece count ("batch teen mein pachaas rupaye aur
+  // mile, saat rupaye har piece"), is two amendments. The contract carries one, so neither half
+  // is prepared. A full new-batch sentence (with pieces) still treats "aur mile" as received.
+  const hasPieces = items.some((i) => i.role === "pieces");
+  if (deltas.length > 0 && !hasPieces && items.some((i) => i.role === "ratePaise")) return { kind: "not_understood" };
   if (deltas.length > 0 && !creates) {
     // "aur chaalis rupaye mile" while a new batch is being read back: an edit of that draft or a
     // payment to a saved batch? Without a named batch, ask rather than guess.
@@ -258,7 +263,12 @@ function decide(words: string, context: ParseContext): ParseResult {
   if (answering) return empty ? clarify(requested, "missing", {}) : { kind: "draft", intent: "create", fields, target: null };
   if (empty) return { kind: "not_understood" };
   // "Batch teen ka rate saat rupaye": a change to a named saved batch; the workflow resolves it.
-  if (target !== null && !c.newHandover) return { kind: "draft", intent: "correct", fields, target };
+  if (target !== null && !c.newHandover) {
+    // A saved batch changes one thing at a time (the workflow applies only the rate of a
+    // correction); several values for a named batch must not be half-applied.
+    if (Object.keys(fields).length > 1) return { kind: "not_understood" };
+    return { kind: "draft", intent: "correct", fields, target };
+  }
   // "Rate saat rupaye" with a saved batch selected and no draft: a rate change on that batch.
   const rateOnly = Object.keys(fields).length === 1 && fields.ratePaise !== undefined;
   if (context.selectedBatchId !== null && !hasValues(context.draft) && rateOnly && !c.newHandover) {

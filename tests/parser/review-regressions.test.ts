@@ -243,3 +243,36 @@ describe("PR #16 review (Muzaffar, at 6e035ac): requested changes", () => {
     for (const u of ["rehne do", "रहने दो", "cancel"]) expect(parse(u, confirming())).toEqual({ kind: "cancel" });
   });
 });
+
+describe("PR #16 re-review (Muzaffar, at cb180b0): mixed amendments", () => {
+  const seed3plain = () => {
+    const change: FrozenChange = {
+      kind: "create", batchId: "3", opId: "seed-3", expectedRevision: null,
+      payload: { pieces: 20, rejectedCount: 0, ratePaise: 600, receivedPaise: 4000, source: "voice", createdAt: "2026-11-29T00:00:00Z" },
+    };
+    expect(apply(change)).toMatchObject({ status: "VERIFIED" });
+  };
+  it.each([
+    "batch teen mein pachaas rupaye aur mile, saat rupaye har piece",
+    "batch teen ka rate saat rupaye, pachaas rupaye aur mile",
+    "batch teen ka rate saat rupaye, do piece reject hue",
+  ])("a payment or rejected count together with a rate change prepares neither half: %s", (utterance) => {
+    expect(parse(utterance, idle("3"))).toEqual({ kind: "not_understood" });
+    withMemoryStorage(() => {
+      seed3plain();
+      const m = speak([utterance, "haan"], "3");
+      expect(m.state).not.toBe("SAVED");
+      expect(readBatch("3")).toMatchObject({ status: "FOUND", batch: { ratePaise: 600, receivedPaise: 4000, rejectedCount: 0, revision: 1 } });
+    });
+  });
+  it("controls: single amendments and full new batches still work", () => {
+    expect(parse("batch teen ka rate saat rupaye", idle()))
+      .toEqual({ kind: "draft", intent: "correct", fields: { ratePaise: 700 }, target: { kind: "spoken", reference: "3" } });
+    expect(parse("batch teen mein pachaas rupaye aur mile", idle()))
+      .toEqual({ kind: "add_payment", deltaPaise: 5000, target: { kind: "spoken", reference: "3" } });
+    expect(parse("Bees piece diye, chhe rupaye har piece, chaalis rupaye aur mile", idle()))
+      .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+    expect(parse("Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", idle()))
+      .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+  });
+});
