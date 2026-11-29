@@ -56,7 +56,9 @@ function lookupRecord(record: ReadBatchResult, change: FrozenChange): LookupResu
 }
 
 export function apply(change: FrozenChange, options?: ApplyOptions): ApplyResult {
-  if (options?.simulate && options.simulate !== "none") throw new Error("not implemented");
+  if (options?.simulate === "fail_before_write") {
+    return { status: "KNOWN_FAILED", reason: "Simulated failure before writing." };
+  }
 
   const storage = browserStorage();
   if (!storage) return { status: "KNOWN_FAILED", reason: unavailable };
@@ -99,6 +101,9 @@ export function apply(change: FrozenChange, options?: ApplyOptions): ApplyResult
     return { status: "UNVERIFIED", reason: "The write outcome could not be determined." };
   }
 
+  if (options?.simulate === "ack_lost_after_write") {
+    return { status: "UNVERIFIED", reason: "Simulated lost acknowledgement after writing." };
+  }
   try {
     const saved = storage.getItem(key);
     if (saved === serialized) {
