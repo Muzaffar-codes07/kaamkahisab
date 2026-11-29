@@ -225,7 +225,8 @@ function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): Contr
     }
     case "confirm": return onConfirm(m, deps);
     case "replay": return onReplay(m, deps);
-    case "not_understood": return say(m, reply("not_understood", {}));
+    // A press that was not understood ends the listening turn: back to IDLE, any draft kept.
+    case "not_understood": return say(m.state === "LISTENING" ? { ...m, state: "IDLE" } : m, reply("not_understood", {}));
     case "cancel": return onCancel(m);
     case "add_payment":
     case "set_rejected":
