@@ -1,0 +1,505 @@
+{
+  "title": "Independent semantic acceptance inventory for proposed Round 2 scope",
+  "date_ist": "2026-11-29",
+  "status": "Designed expectations only; no test runner or implementation executed",
+  "basis": [
+    "Agreed TRD sections 2–6",
+    "PRD v1.2 delta US2/US11/US12 as reviewed in Bridge 2069"
+  ],
+  "scope": "Language-independent acceptance cases prepared before inspecting any parser implementation. IDs and result labels describe semantics, not an imposed runtime API. Build ownership still pending.",
+  "cases": [
+    {
+      "id": "P01",
+      "area": "parser",
+      "context": "new handover",
+      "utterance": "Bees piece diye, chhe rupaye har piece, chaalis rupaye mile",
+      "expected": {
+        "intent": "create_draft",
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 4000,
+        "remainingPaise": 8000,
+        "save": false
+      }
+    },
+    {
+      "id": "P02",
+      "area": "parser",
+      "context": "new handover",
+      "utterance": "बीस पीस दिए, छह रुपये हर पीस, चालीस रुपये मिले",
+      "expected": {
+        "intent": "create_draft",
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 4000,
+        "save": false
+      }
+    },
+    {
+      "id": "P03",
+      "area": "parser",
+      "context": "new handover",
+      "utterance": "२० पीस दिए, ६ रुपये हर पीस, ४० रुपये मिले",
+      "expected": {
+        "intent": "create_draft",
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 4000,
+        "save": false
+      }
+    },
+    {
+      "id": "P04",
+      "area": "parser",
+      "context": "complete draft: pieces20 rate600 received4000",
+      "utterance": "Chhe nahi, saat rupaye",
+      "expected": {
+        "intent": "correct_rate",
+        "ratePaise": 700,
+        "pieces": 20,
+        "receivedPaise": 4000,
+        "remainingPaise": 10000,
+        "invalidateConfirmation": true
+      }
+    },
+    {
+      "id": "P05",
+      "area": "parser",
+      "context": "new handover",
+      "utterance": "Bees piece diye, chhe rupaye har piece",
+      "expected": {
+        "clarify": "received",
+        "assumeZero": false,
+        "keep": {
+          "pieces": 20,
+          "ratePaise": 600
+        }
+      }
+    },
+    {
+      "id": "P06",
+      "area": "parser",
+      "context": "asked for received amount",
+      "utterance": "Kuch nahi",
+      "expected": {
+        "receivedPaise": 0,
+        "requireFullReadback": true
+      }
+    },
+    {
+      "id": "P07",
+      "area": "parser",
+      "context": "asked for received amount",
+      "utterance": "",
+      "expected": {
+        "clarify": "received",
+        "assumeZero": false,
+        "save": false
+      }
+    },
+    {
+      "id": "P08",
+      "area": "parser",
+      "context": "asked for rate",
+      "utterance": "dedh rupaya",
+      "expected": {
+        "ratePaise": 150
+      }
+    },
+    {
+      "id": "P09",
+      "area": "parser",
+      "context": "asked for rate",
+      "utterance": "1.25 rupaye",
+      "expected": {
+        "ratePaise": 125
+      }
+    },
+    {
+      "id": "P10",
+      "area": "parser",
+      "context": "asked for rate",
+      "utterance": "chhe ya saat",
+      "expected": {
+        "clarify": "rate",
+        "chooseEither": false,
+        "save": false
+      }
+    },
+    {
+      "id": "P11",
+      "area": "parser",
+      "context": "new input",
+      "utterance": "Bees piece aaye",
+      "expected": {
+        "clarify": "incoming_or_handed_over",
+        "createPayableBatch": false
+      }
+    },
+    {
+      "id": "P12",
+      "area": "parser",
+      "context": "new input",
+      "utterance": "Bees piece mile",
+      "expected": {
+        "clarify": "incoming_or_handed_over",
+        "createPayableBatch": false
+      }
+    },
+    {
+      "id": "P13",
+      "area": "parser",
+      "context": "new handover",
+      "utterance": "Sau piece diye, chhe rupaye har piece, sau rupaye mile",
+      "expected": {
+        "pieces": 100,
+        "ratePaise": 600,
+        "receivedPaise": 10000,
+        "remainingPaise": 50000,
+        "unsupportedUnit": false
+      }
+    },
+    {
+      "id": "P14",
+      "area": "parser",
+      "context": "new handover",
+      "utterance": "Bees piece diye, chhe rupaye har piece, sau rupaye mile",
+      "expected": {
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 10000,
+        "remainingPaise": 2000,
+        "unsupportedUnit": false
+      }
+    },
+    {
+      "id": "P15",
+      "area": "parser",
+      "context": "new handover",
+      "utterance": "Chaubees piece diye, tees rupaye darjan, kuch nahi mila",
+      "expected": {
+        "unsupportedRateBasis": "dozen",
+        "save": false,
+        "doNotCalculateAsPerPiece": true
+      },
+      "note": "Unknown number-word support may additionally prompt clarification; the known unsupported unit must still prevent a committed per-piece rate."
+    },
+    {
+      "id": "P16",
+      "area": "parser",
+      "context": "asked for rate",
+      "utterance": "sau piece ke chhe rupaye",
+      "expected": {
+        "unsupportedRateBasis": "per_100",
+        "save": false,
+        "ratePaiseMustNotBe": 600
+      }
+    },
+    {
+      "id": "P17",
+      "area": "parser",
+      "context": "asked for rate",
+      "utterance": "30 rupees per dozen",
+      "expected": {
+        "unsupportedRateBasis": "dozen",
+        "save": false
+      }
+    },
+    {
+      "id": "P18",
+      "area": "parser",
+      "context": "asked for rate",
+      "utterance": "60 rupees per hundred",
+      "expected": {
+        "unsupportedRateBasis": "per_100",
+        "save": false
+      }
+    },
+    {
+      "id": "P19",
+      "area": "parser",
+      "context": "asked for count",
+      "utterance": "dedh piece",
+      "expected": {
+        "invalid": "fractional_count",
+        "save": false,
+        "round": false
+      }
+    },
+    {
+      "id": "P20",
+      "area": "parser",
+      "context": "asked for rate",
+      "utterance": "1.234 rupaye",
+      "expected": {
+        "invalid": "money_precision",
+        "save": false,
+        "round": false
+      }
+    },
+    {
+      "id": "P21",
+      "area": "parser",
+      "context": "saved S3 pieces20 rate600 received4000",
+      "utterance": "Batch teen mein pachaas rupaye aur mile",
+      "expected": {
+        "intent": "add_payment_draft",
+        "batchId": "3",
+        "deltaPaise": 5000,
+        "receivedPaise": 9000,
+        "remainingPaise": 3000,
+        "requireConfirmation": true
+      }
+    },
+    {
+      "id": "P22",
+      "area": "parser",
+      "context": "S3 explicitly selected",
+      "utterance": "Do piece reject hue",
+      "expected": {
+        "intent": "set_rejected_draft",
+        "rejectedCount": 2,
+        "remainingPaise": 8000,
+        "deductMoney": false,
+        "requireConfirmation": true
+      }
+    },
+    {
+      "id": "P23",
+      "area": "parser",
+      "context": "no selected or named saved batch",
+      "utterance": "Is batch ka kitna baaki hai",
+      "expected": {
+        "clarify": "batch",
+        "selectLatest": false
+      }
+    },
+    {
+      "id": "P24",
+      "area": "parser",
+      "context": "explicitly selected saved S3; unsaved rate700 draft exists",
+      "utterance": "Hisaab samjhao",
+      "expected": {
+        "intent": "explain_saved",
+        "pieces": 20,
+        "ratePaise": 600,
+        "grossPaise": 12000,
+        "receivedPaise": 4000,
+        "remainingPaise": 8000,
+        "useUnsavedRate": false
+      }
+    },
+    {
+      "id": "A01",
+      "area": "arithmetic",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 4000,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "grossPaise": 12000,
+        "remainingPaise": 8000
+      }
+    },
+    {
+      "id": "A02",
+      "area": "arithmetic",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 700,
+        "receivedPaise": 4000,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "grossPaise": 14000,
+        "remainingPaise": 10000
+      }
+    },
+    {
+      "id": "A03",
+      "area": "arithmetic",
+      "input": {
+        "pieces": 3,
+        "ratePaise": 125,
+        "receivedPaise": 100,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "grossPaise": 375,
+        "remainingPaise": 275
+      }
+    },
+    {
+      "id": "A04",
+      "area": "arithmetic",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 4000,
+        "rejectedCount": 2
+      },
+      "expected": {
+        "grossPaise": 12000,
+        "remainingPaise": 8000,
+        "noRejectedDeduction": true
+      }
+    },
+    {
+      "id": "A05",
+      "area": "validation",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 12001,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "invalid": "receipt_above_gross",
+        "clamp": false
+      }
+    },
+    {
+      "id": "A06",
+      "area": "validation",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 0,
+        "receivedPaise": 0,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "invalid": "nonpositive_rate"
+      }
+    },
+    {
+      "id": "A07",
+      "area": "validation",
+      "input": {
+        "pieces": -1,
+        "ratePaise": 600,
+        "receivedPaise": 0,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "invalid": "negative_count"
+      }
+    },
+    {
+      "id": "A08",
+      "area": "validation",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": -1,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "invalid": "negative_receipt"
+      }
+    },
+    {
+      "id": "A09",
+      "area": "validation",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": 0,
+        "rejectedCount": 21
+      },
+      "expected": {
+        "invalid": "rejected_above_count"
+      }
+    },
+    {
+      "id": "A10",
+      "area": "validation",
+      "input": {
+        "pieces": 1.5,
+        "ratePaise": 600,
+        "receivedPaise": 0,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "invalid": "fractional_count"
+      }
+    },
+    {
+      "id": "A11",
+      "area": "validation",
+      "input": {
+        "pieces": 9007199254740991,
+        "ratePaise": 2,
+        "receivedPaise": 0,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "invalid": "unsafe_product",
+        "returnNumericBalance": false
+      }
+    },
+    {
+      "id": "A12",
+      "area": "validation",
+      "input": {
+        "pieces": 20,
+        "ratePaise": 600,
+        "receivedPaise": null,
+        "rejectedCount": 0
+      },
+      "expected": {
+        "invalid": "missing_receipt",
+        "assumeZero": false
+      }
+    },
+    {
+      "id": "W01",
+      "area": "workflow",
+      "scenario": "Confirmation arrives while read-back is speaking or from an earlier draft revision.",
+      "expected": "No mutation. Mic is stopped/disabled during speech output; only explicit current-revision consent after output completion can commit."
+    },
+    {
+      "id": "W02",
+      "area": "workflow",
+      "scenario": "A correction is received after read-back but before confirmation.",
+      "expected": "Invalidate earlier confirmation and re-read the complete revised draft."
+    },
+    {
+      "id": "W03",
+      "area": "workflow",
+      "scenario": "Same additional-payment operation is retried after an acknowledgement is lost.",
+      "expected": "Resolve using the original operation ID; apply +5000 paise once, retain one new history event."
+    },
+    {
+      "id": "W04",
+      "area": "workflow",
+      "scenario": "Save-fail simulation fails before write.",
+      "expected": "Known unsaved status, no saved receipt, canonical saved records unchanged."
+    },
+    {
+      "id": "W05",
+      "area": "workflow",
+      "scenario": "Verification read fails or record is corrupt after a possibly successful write.",
+      "expected": "Unverified status; no new mutation/retry until conclusive original-ID lookup; no fabricated zero or Saved."
+    },
+    {
+      "id": "W06",
+      "area": "workflow",
+      "scenario": "Cancellation while save outcome is unknown.",
+      "expected": "Check the pending operation; do not assert nothing was saved."
+    },
+    {
+      "id": "W07",
+      "area": "workflow",
+      "scenario": "A repeated stale final speech segment or stale confirmation event is delivered.",
+      "expected": "Handle each final segment once per recognition session; no duplicate mutation."
+    },
+    {
+      "id": "W08",
+      "area": "workflow",
+      "scenario": "Explain-balance query after refresh, with missing/corrupt selected record.",
+      "expected": "No calculated balance claim; disclose missing/unreadable state and ask for a valid batch."
+    }
+  ]
+}
