@@ -359,6 +359,9 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         // The adapter both emits an error and rejects speak on TTS failure. Its
         // promise drives reduced mode; forwarding this echo would revoke readback.
         if (!view.speaking) {
+          // The turn failed: drop what it heard so far, so the "ended" that follows the error
+          // doesn't parse half a sentence after the app has said voice is unavailable.
+          sessionFinals = new Map();
           update({ listening: false });
           dispatch({ type: "speech_error", message: event.message });
         }

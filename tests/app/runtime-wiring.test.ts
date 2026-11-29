@@ -170,6 +170,17 @@ describe("app wiring: recognition, playback, actions and lifecycle", () => {
     expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
     expect(runtime.view().model.draft?.values).toMatchObject({ pieces: 20, ratePaise: 600, receivedPaise: 4000 });
   });
+  it("a recognition error mid-turn drops the half-heard words: nothing is parsed after 'voice unavailable'", async () => {
+    const { runtime, speech } = makeRuntime(); runtime.actions.pressTalk();
+    const session = speech.calls.find(c => c.startsWith("start:"))!.slice(6);
+    speech.onEvent(final(session, 0, "bees piece diye"));
+    // The adapter emits the error, then ends the session.
+    speech.onEvent({ type: "error", message: "Recognition: network" });
+    speech.onEvent({ type: "ended", sessionId: session }); await runtime.idle();
+    expect(runtime.view().captions.map(c => c.replyId)).toEqual(["voice_unavailable"]);
+    expect(runtime.view().model.draft).toBeNull();
+    expect(runtime.view().listening).toBe(false);
+  });
   it("synthesis emits error AND rejects speak: real captions survive and reduced confirmation opens", async () => {
     const speech = new FakeSpeech(); speech.outcome = "reject";
     const { runtime } = makeRuntime({ speech }); runtime.actions.typedFields(P01); await runtime.idle();
