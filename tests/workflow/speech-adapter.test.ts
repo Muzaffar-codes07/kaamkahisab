@@ -13,6 +13,7 @@ function browser(options: { prefixed?: boolean; noRecognition?: boolean; noSynth
     onresult: ((e: ResultEvent) => void) | null = null;
     onerror: ((e: { error: string; message?: string }) => void) | null = null;
     onend: (() => void) | null = null;
+    onstart: (() => void) | null = null;
     start = vi.fn(); stop = vi.fn(); abort = vi.fn();
     constructor() { recognitions.push(this); }
   }
@@ -100,6 +101,21 @@ describe("speech: capabilities and listening", () => {
     lateEnd(); lateEnd();
     expect(b.events.filter(e => e.type === "ended")).toEqual([{ type: "ended", sessionId: "s1" }]);
     expect(b.events.filter(e => e.type === "final")).toHaveLength(1);
+  });
+  it("a release before listening starts is re-applied on start, so a quick tap still ends the turn", () => {
+    const b = browser(); b.adapter.start("s1");
+    const r = b.recognitions[0]!;
+    b.adapter.stop(); // released before the browser reported onstart; Chrome ignores this stop
+    expect(r.stop).toHaveBeenCalledTimes(1);
+    r.onstart?.();
+    expect(r.stop).toHaveBeenCalledTimes(2);
+    r.onend?.();
+    expect(b.events.filter(e => e.type === "ended")).toEqual([{ type: "ended", sessionId: "s1" }]);
+  });
+  it("a held press is not stopped when listening starts", () => {
+    const b = browser(); b.adapter.start("s1");
+    b.recognitions[0]!.onstart?.();
+    expect(b.recognitions[0]!.stop).not.toHaveBeenCalled();
   });
   it("new sessions can reuse segment indexes but not session IDs; old callbacks stay inert", () => {
     const b = browser(); b.adapter.start("s1"); const oldResult = b.recognitions[0]!.onresult!;
