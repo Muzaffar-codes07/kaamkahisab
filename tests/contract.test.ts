@@ -50,4 +50,14 @@ describe("contract", () => {
   it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
     expect(call).toThrowError(/^not implemented$/);
   });
+
+  // Lane A has landed: its rows check the API is present and works, not that it throws.
+  it("workflow.createWorkflow returns an IDLE model with nothing in memory", () => {
+    expect(createWorkflow()).toMatchObject(model);
+  });
+  it("workflow.transition works with the contract's two arguments", () => {
+    const next = transition(model, { type: "parsed", result: { kind: "replay" } });
+    expect(next.model).toMatchObject(model);
+    expect(next.effects).toEqual([]);
+  });
 });
