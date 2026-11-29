@@ -66,7 +66,8 @@ for (const s of ["dhai", "dhaai", "adhai", "ढाई"]) addNumber(s, { kind: "f
 for (const s of ["sawa", "sava", "सवा"]) addNumber(s, { kind: "prefix", hundredths: 25 });
 for (const s of ["saadhe", "sadhe", "saade", "साढ़े", "साढे"]) addNumber(s, { kind: "prefix", hundredths: 50 });
 for (const s of ["paune", "pone", "paone", "पौने"]) addNumber(s, { kind: "prefix", hundredths: -25 });
-for (const s of ["saath", "sath", "saathh"]) addNumber(s, { kind: "confusable" });
+// Roman saath/sath and Devanagari साथ (Chrome writes it for सात): 7 misheard, 60, or "with".
+for (const s of ["saath", "sath", "saathh", "साथ"]) addNumber(s, { kind: "confusable" });
 
 export function numberWord(token: string): NumberWord | undefined {
   return numberWords.get(fold(token));

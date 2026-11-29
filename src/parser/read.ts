@@ -32,10 +32,14 @@ export function tokenize(text: string): string[] {
   t = t.replace(/[,।॥;]/g, " | "); // a clause break: numbers either side are not one number
   t = t.replace(/[₹?!:"'`()[\]{}“”‘’…—–\-_/\\]/g, " ");
   t = t.replace(/(\d)(?=[^\d\s.])/g, "$1 ").replace(/([^\d\s.])(?=\d)/g, "$1 ");
-  return t.split(/\s+/).filter(Boolean);
+  // The recogniser runs "har piece" together ("हरपीज", "हर्पीज"); read it as the two words.
+  return t.split(/\s+/).filter(Boolean).flatMap((w) => (RUN_TOGETHER.has(w) ? ["हर", "पीस"] : [w]));
 }
 
 const MINUS: ReadonlySet<string> = new Set(["minus", "माइनस"]);
+const RUN_TOGETHER: ReadonlySet<string> = new Set(
+  ["हरपीज", "हर्पीज", "हरपीस", "हर्पीस", "harpiece", "harpeez"].map((w) => w.normalize("NFC")),
+);
 
 function digits(raw: string): { hundredths: number; precision: boolean } | null {
   const m = /^(\d+)(?:\.(\d+))?$/.exec(raw);
