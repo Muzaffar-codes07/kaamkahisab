@@ -81,7 +81,7 @@ export type Tag =
 
 const TAGS: readonly (readonly [Tag, string])[] = [
   ["PIECE", "piece pieces pc pcs pis peace पीस पिस नग"],
-  ["RUPEE", "rupaye rupaya rupye rupay rupee rupees rupiya rs inr रुपये रुपया रुपए रुपय रु रू"],
+  ["RUPEE", "rupaye rupaya rupye rupay rupee rupees rupiya rs inr रुपये रुपया रुपए रुपय रूपए रूपये रूपया रु रू"],
   ["PAISA", "paise paisa pese पैसे पैसा"],
   ["GAVE", "diye diya dia de दिए दिये दिया दे"],
   ["CAME", "aaye aaya aae aye aya aai आए आये आया आई"],
