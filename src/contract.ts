@@ -77,6 +77,14 @@ export type ExplanationRow =
   | { readonly kind: "remaining"; readonly remainingPaise: number }
   | { readonly kind: "rejected"; readonly rejectedCount: number };
 
+/** Demo-only, visibly labelled simulations. Lookup always reads real storage.
+ * fail_before_write proves nothing committed → KNOWN_FAILED.
+ * ack_lost_after_write commits once but suppresses acknowledgement → UNVERIFIED.
+ */
+export type SaveSimulation = "none" | "fail_before_write" | "ack_lost_after_write";
+export interface ApplyOptions {
+  readonly simulate?: SaveSimulation;
+}
 export type ApplyResult =
   | { readonly status: "VERIFIED"; readonly batch: Batch }
   | { readonly status: "KNOWN_FAILED"; readonly reason: string }

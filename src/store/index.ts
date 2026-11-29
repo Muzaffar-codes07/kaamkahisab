@@ -1,9 +1,9 @@
 import type {
-  ApplyResult, BatchId, ExternalStorageChange, FrozenChange, ListBatchesResult,
+  ApplyOptions, ApplyResult, BatchId, ExternalStorageChange, FrozenChange, ListBatchesResult,
   LookupResult, ReadBatchResult, Unsubscribe,
 } from "../contract";
 
-export function apply(_change: FrozenChange): ApplyResult {
+export function apply(_change: FrozenChange, _options?: ApplyOptions): ApplyResult {
   throw new Error("not implemented");
 }
 
