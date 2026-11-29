@@ -368,3 +368,39 @@ describe("PR #38 review: a question never sends back the value it asks about", (
     expect(r).toEqual({ kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: { pieces: 30 } });
   });
 });
+
+describe("phone transcripts from the 29 Nov runs (PR #41 notes)", () => {
+  const rateAsked = (r: ReturnType<typeof parse>) => {
+    expect(r).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "ambiguous" });
+    if (r.kind === "clarify") expect(r.fields).not.toHaveProperty("ratePaise");
+  };
+  it.each(["साथ या आठ रुपए हर पीस", "साथ या ₹8 हरपीज", "सत या आठ रुपए हर पीस", "आठ या सत रुपए हर पीस"])(
+    "\"%s\" (one alternative misheard or unknown) asks which rate, never picks one", (utterance) => {
+      rateAsked(parse(utterance, confirming()));
+    });
+  it.each(["आठ हर पीस", "आठ रूपीज हर पीस", "8 रूपीज हर पीस"])("\"%s\" is a rate per piece, never a piece count", (utterance) => {
+    expect(parse(utterance, confirming())).toEqual({ kind: "draft", intent: "correct", target: null, fields: { ratePaise: 800 } });
+  });
+  it.each(["20 पीस दिए ₹6 हरपीज ₹40 मिले", "20 पीस दिए ₹6 हर्पीज ₹40 मिले"])("\"%s\": run-together हर पीस still marks the rate", (utterance) => {
+    expect(parse(utterance, idle())).toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+  });
+  it("end to end: \"साथ या आठ रुपए हर पीस\" during the read-back asks the rate and saves nothing until answered", () => {
+    withMemoryStorage(() => {
+      const m = speak(["Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", "साथ या आठ रुपए हर पीस", "haan"]);
+      expect(m.state).toBe("DRAFT");
+      expect(m.draft?.values).toMatchObject({ pieces: 20, receivedPaise: 4000 });
+      expect(m.draft?.values.ratePaise).toBeUndefined();
+      expect(readBatch("1")).toEqual({ status: "ABSENT" });
+    });
+  });
+  it("controls: ordinary sentences are unchanged", () => {
+    expect(parse("Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", idle()))
+      .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+    expect(parse("bees piece diye har piece chhe rupaye chaalis rupaye mile", idle()))
+      .toMatchObject({ kind: "draft", intent: "create", fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
+    expect(parse("chhe ya saat", asked("ratePaise"))).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "ambiguous" });
+  });
+  it("साथ meaning \"with\" also fails closed: a question, never a value", () => {
+    expect(parse("unke saath bees piece diye, chhe rupaye har piece, chaalis rupaye mile", idle()).kind).toBe("clarify");
+  });
+});

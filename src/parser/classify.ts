@@ -1,7 +1,7 @@
 // Lane B parser: gives each number in the utterance a meaning from the marker words around it.
 import type { BatchTarget } from "../contract";
-import type { Tag } from "./lexicon";
-import type { NumberPhrase, Segment } from "./read";
+import { tag, type Tag } from "./lexicon";
+import { isNumberToken, type NumberPhrase, type Segment } from "./read";
 
 export type Field = "pieces" | "rejectedCount" | "ratePaise" | "receivedPaise";
 export type Basis = "dozen" | "per_100" | "unknown";
@@ -103,6 +103,18 @@ function withAlternatives(segs: readonly Segment[]): Segment[] {
     out[i + 1] = { ...next, number: { ...next.number, ambiguous: true } };
     out[i] = { ...seg, number: { ...seg.number, ambiguous: true }, tags: next.tags };
   }
+  // "<word> या आठ" or "आठ या <word>": the other alternative is a word the parser doesn't know
+  // (often a misheard number), so this number is one of two choices and is never picked alone.
+  for (let i = 1; i < out.length; i++) {
+    const seg = out[i]!;
+    if (!seg.number || seg.number.ambiguous) continue;
+    const before = out[i - 1]!;
+    const lastWord = before.words[before.words.length - 1];
+    const prevWord = before.words[before.words.length - 2];
+    const yaBefore = lastWord !== undefined && tag(lastWord) === "YA" && (prevWord === undefined || !isNumberToken(prevWord));
+    const yaAfter = seg.words[0] !== undefined && tag(seg.words[0]) === "YA" && !out[i + 1]?.number;
+    if (yaBefore || yaAfter) out[i] = { ...seg, number: { ...seg.number, ambiguous: true } };
+  }
   return out;
 }
 
@@ -169,6 +181,9 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
         else { basis = basis ?? b; continue; }
         items.push({ role, n: next.number });
         continue;
+      } else if (own.indexOf("PER") >= 0 && own.indexOf("PER") < own.indexOf("PIECE") && !has(own, "GAVE")) {
+        // "आठ हर पीस", or "आठ <misheard rupee word> हर पीस": an amount per piece, never a count.
+        role = "ratePaise";
       } else if ((has(own, "CAME") || has(own, "GOT") || has(own, "INCOMING_ME")) && !has(own, "GAVE")) role = "incoming";
       else { role = "pieces"; if (has(own, "GAVE")) newHandover = true; }
     } else if (isMoney(own)) {

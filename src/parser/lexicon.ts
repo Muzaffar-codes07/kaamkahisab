@@ -66,7 +66,8 @@ for (const s of ["dhai", "dhaai", "adhai", "ढाई"]) addNumber(s, { kind: "f
 for (const s of ["sawa", "sava", "सवा"]) addNumber(s, { kind: "prefix", hundredths: 25 });
 for (const s of ["saadhe", "sadhe", "saade", "साढ़े", "साढे"]) addNumber(s, { kind: "prefix", hundredths: 50 });
 for (const s of ["paune", "pone", "paone", "पौने"]) addNumber(s, { kind: "prefix", hundredths: -25 });
-for (const s of ["saath", "sath", "saathh"]) addNumber(s, { kind: "confusable" });
+// Roman saath/sath and Devanagari साथ (Chrome writes it for सात): 7 misheard, 60, or "with".
+for (const s of ["saath", "sath", "saathh", "साथ"]) addNumber(s, { kind: "confusable" });
 
 export function numberWord(token: string): NumberWord | undefined {
   return numberWords.get(fold(token));
@@ -81,7 +82,7 @@ export type Tag =
 
 const TAGS: readonly (readonly [Tag, string])[] = [
   ["PIECE", "piece pieces pc pcs pis peace पीस पिस नग"],
-  ["RUPEE", "rupaye rupaya rupye rupay rupee rupees rupiya rs inr रुपये रुपया रुपए रुपय रु रू"],
+  ["RUPEE", "rupaye rupaya rupye rupay rupee rupees rupiya rs inr रुपये रुपया रुपए रुपय रूपए रूपये रूपया रु रू"],
   ["PAISA", "paise paisa pese पैसे पैसा"],
   ["GAVE", "diye diya dia de दिए दिये दिया दे"],
   ["CAME", "aaye aaya aae aye aya aai आए आये आया आई"],
