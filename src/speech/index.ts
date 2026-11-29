@@ -12,6 +12,7 @@ interface Recognition {
   onresult: ((event: { results: ArrayLike<RecognitionResult> }) => void) | null;
   onerror: ((event: { error: string; message?: string }) => void) | null;
   onend: (() => void) | null;
+  onstart?: (() => void) | null;
   start(): void;
   stop(): void;
   abort?(): void;
@@ -72,6 +73,7 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
     session.recognition.onresult = null;
     session.recognition.onerror = null;
     session.recognition.onend = null;
+    session.recognition.onstart = null;
     emit({ type: "ended", sessionId: session.id });
   }
   function abortRecognition(): boolean {
@@ -124,6 +126,13 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
         abortRecognition();
       };
       recognition.onend = () => { if (!disposed) finishSession(session); };
+      // Chrome ignores stop() before listening has begun. Without this, a quick tap keeps
+      // the mic open after release and the turn never ends. Stop again once it has started.
+      recognition.onstart = () => {
+        if (disposed || active !== session || !session.stopping) return;
+        try { recognition.stop(); }
+        catch (cause) { error(`Recognition stop failed: ${String(cause)}`); abortRecognition(); }
+      };
       recognition.start();
     } catch (cause) {
       error(`Recognition start failed: ${String(cause)}`);
