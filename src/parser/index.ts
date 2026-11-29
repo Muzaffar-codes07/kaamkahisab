@@ -79,6 +79,8 @@ function correctionField(c: NonNullable<Classified["correction"]>, draft: DraftF
   if (role === "pieces" || role === "rejectedCount" || role === "ratePaise" || role === "receivedPaise") return role;
   if (role !== "bare" && role !== "bareMoney") return null;
   const from = c.from;
+  // An unclear old value ("saath": 60 or "with") can't pick a field (it reads as 0).
+  if (from !== null && (from.ambiguous || from.unsafe || from.precision)) return null;
   const candidates = (role === "bareMoney" ? MONEY_FIELDS : [...COUNT_FIELDS, ...MONEY_FIELDS]).filter((f) => {
     const current = draft[f];
     if (current === undefined) return false;
@@ -136,7 +138,9 @@ export function parse(words: string, context: ParseContext): ParseResult {
   // unsupported basis's fields (onParsed → mergeCreateDraft). When she is editing that draft,
   // carry it, so a question about one value never wipes the others.
   if (!editingDraft(context, words)) return result;
-  if (result.kind === "clarify") return { ...result, fields: { ...context.draft, ...result.fields } };
+  if (result.kind === "clarify" || result.kind === "incoming_or_handed_over") {
+    return { ...result, fields: { ...context.draft, ...result.fields } };
+  }
   if (result.kind === "unsupported_rate_basis") {
     const { ratePaise: _rate, ...kept } = context.draft;
     return { ...result, fields: { ...kept, ...result.fields } };
@@ -167,11 +171,17 @@ function decide(words: string, context: ParseContext): ParseResult {
 
   const answering = isField(requested);
   const target: BatchTarget | null = c.target;
-  if (c.correction && hasValues(context.draft)) return correction(c, context);
+  if (c.correction && hasValues(context.draft)) {
+    // "chhe nahi saat, chaalis nahi pachaas": one change at a time, never a silent drop.
+    if (c.items.length > 0) return clarify("correction_field", "ambiguous", context.draft);
+    return correction(c, context);
+  }
   const items: Item[] = c.correction ? [...c.items, c.correction.to] : [...c.items];
 
   const rejected = items.filter((i) => i.role === "rejectedCount");
-  if (rejected.length > 0 && !items.some((i) => i.role === "pieces" || i.role === "ratePaise")) {
+  // Rejected pieces together with any other number: one change at a time, nothing dropped.
+  if (rejected.length > 0 && items.some((i) => i.role !== "rejectedCount")) return { kind: "not_understood" };
+  if (rejected.length > 0) {
     const built = build(rejected);
     if (!built.ok) return built.result;
     return { kind: "set_rejected", rejectedCount: built.fields.rejectedCount!, target };
@@ -212,6 +222,8 @@ function decide(words: string, context: ParseContext): ParseResult {
     // "Teen" answering "which batch?": ParseContext doesn't carry the waiting intent, so only a
     // tap can resume it. Saying "not understood" keeps that intent; any other reply could drop it.
     if (requested === "batch" && Object.keys(fields).length === 0) return { kind: "not_understood" };
+    // Asked "which value?": an unmarked number still doesn't say which, so ask again.
+    if (requested === "correction_field") return clarify("correction_field", "ambiguous", context.draft);
     // Editing an open draft: a number with no marker could belong to any field, so ask which.
     if (requested === null && hasValues(context.draft) && !c.newHandover) return clarify("correction_field", "ambiguous", fields);
     // A number with nothing saying what it is: ask, never drop it silently.
@@ -232,6 +244,11 @@ function decide(words: string, context: ParseContext): ParseResult {
   if (empty) return { kind: "not_understood" };
   // "Batch teen ka rate saat rupaye": a change to a named saved batch; the workflow resolves it.
   if (target !== null && !c.newHandover) return { kind: "draft", intent: "correct", fields, target };
+  // "Rate saat rupaye" with a saved batch selected and no draft: a rate change on that batch.
+  const rateOnly = Object.keys(fields).length === 1 && fields.ratePaise !== undefined;
+  if (context.selectedBatchId !== null && !hasValues(context.draft) && rateOnly && !c.newHandover) {
+    return { kind: "draft", intent: "correct", fields, target: null };
+  }
   // With a draft open, a partial statement edits it; "N piece diye" starts a new batch.
   if (hasValues(context.draft) && !c.newHandover) return { kind: "draft", intent: "correct", fields, target };
   const missing = CREATE_ORDER.find((f) => fields[f] === undefined);

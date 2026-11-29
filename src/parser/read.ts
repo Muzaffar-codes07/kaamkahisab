@@ -21,6 +21,7 @@ export interface Segment {
 export function tokenize(text: string): string[] {
   let t = text.normalize("NFC").toLowerCase();
   t = t.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+  t = t.replace(/(?<!\d)\.(?=\d)/g, "0."); // ".5" is 0.5, never 5
   for (let i = 0; i < 4 && /\d,\d{3}(?!\d)/.test(t); i++) t = t.replace(/(\d),(\d{3})(?!\d)/g, "$1$2");
   t = t.replace(/₹\s*(\d+(?:\.\d+)?)/g, " $1 रुपये ");
   t = t.replace(/(?<![a-z])(?:rs|inr)\.?\s*(\d+(?:\.\d+)?)/g, " $1 rupaye ");
@@ -47,7 +48,9 @@ export function isNumberToken(raw: string): boolean {
 }
 
 /** Reads one number phrase starting at `start`, e.g. "ek sau bees", "dedh", "saadhe teen sau", "1.25". */
-export function readNumber(tokens: readonly string[], start: number): { phrase: NumberPhrase; next: number } | null {
+export function readNumber(
+  tokens: readonly string[], start: number,
+): { phrase: NumberPhrase; next: number; endsOnScale: boolean } | null {
   let total = 0;
   let current = 0;
   let any = false;
@@ -113,6 +116,7 @@ export function readNumber(tokens: readonly string[], start: number): { phrase: 
       unsafe: negative || !Number.isSafeInteger(hundredths),
     },
     next: j,
+    endsOnScale: lastScale !== null,
   };
 }
 
@@ -123,7 +127,13 @@ export function segments(tokens: readonly string[]): Segment[] {
   while (i < tokens.length) {
     const read = readNumber(tokens, i);
     if (read) {
-      out.push({ number: read.phrase, tags: [], words: [] });
+      // "ek sau chhiyaasi", "bees XYZ rupaye": an unknown word right after the number may be
+      // part of it, so the number is not trusted ("ek sau" alone would be 100, not 186).
+      const after = tokens[read.next];
+      const unknownAfter = after !== undefined && after !== "|" && tag(after) === undefined;
+      const unitNext = unknownAfter && ["PIECE", "RUPEE", "PAISA"].includes(tag(tokens[read.next + 1] ?? "") ?? "");
+      const cutShort = unknownAfter && (read.endsOnScale || unitNext);
+      out.push({ number: cutShort ? { ...read.phrase, ambiguous: true } : read.phrase, tags: [], words: [] });
       i = read.next;
       continue;
     }

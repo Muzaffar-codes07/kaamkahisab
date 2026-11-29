@@ -24,6 +24,15 @@ const ROMAN_0_TO_99: readonly string[] = [
 /** Devanagari spellings the 0–99 table doesn't already have. */
 const DEVANAGARI_VARIANTS: Readonly<Record<string, number>> = {
   "पांच": 5, "छः": 6, "छे": 6, "छै": 6, "पन्द्रह": 15, "उन्नीस": 19, "सत्ताइस": 27, "अट्ठाइस": 28, "शून्य": 0,
+  // The 91–99 "-बे" spellings are as common as "-वे".
+  "इक्यानबे": 91, "बानबे": 92, "तिरानबे": 93, "चौरानबे": 94, "पचानबे": 95, "छियानबे": 96, "सत्तानबे": 97, "अट्ठानबे": 98,
+  "निन्यानबे": 99,
+};
+
+/** More Roman spellings with doubled vowels, as people actually type and say them. */
+const ROMAN_VARIANTS: Readonly<Record<string, number>> = {
+  ikyaasi: 81, bayaasi: 82, tiraasi: 83, chauraasi: 84, pachaasi: 85, chhiyaasi: 86, sattaasi: 87, atthaasi: 88,
+  navaasi: 89, unyaasi: 79, pachaattar: 75, ninyaanve: 99, ninyanbe: 99,
 };
 
 export type NumberWord =
@@ -47,6 +56,7 @@ ROMAN_0_TO_99.forEach((spellings, value) => {
 });
 HINDI_0_TO_99.forEach((s, value) => addNumber(s, { kind: "unit", value }));
 for (const [s, value] of Object.entries(DEVANAGARI_VARIANTS)) addNumber(s, { kind: "unit", value });
+for (const [s, value] of Object.entries(ROMAN_VARIANTS)) addNumber(s, { kind: "unit", value });
 for (const [s, value] of HINDI_SCALES) addNumber(s, { kind: "scale", value });
 for (const [spellings, value] of [
   ["sau सौ", 100], ["hazaar hazar hajar hajaar हजार", 1_000], ["lakh laakh lac", 100_000], ["crore karod करोड", 10_000_000],
@@ -78,13 +88,13 @@ const TAGS: readonly (readonly [Tag, string])[] = [
   ["GOT", "mile mila mili milay paaye paye prapt मिले मिला मिली पाए"],
   ["PER", "har per prati pratti fi phi each हर प्रति फी"],
   ["DOZEN", "darjan darzan darjen dozen दर्जन दरजन"],
-  ["HUNDRED", "hundred saikda saikra sainkda sainkra सैकड़ा सैकडा"],
+  ["HUNDRED", "hundred saikda saikra sainkda sainkra sainkde saikde sainkre सैकड़ा सैकडा सैकड़े सैकडे"],
   ["NAHI", "nahi nahin nai nhi नहीं नही नहि"],
   ["YA", "ya or athva या अथवा"],
   ["AUR", "aur and और"],
   ["BATCH", "batch bach baich बैच"],
   ["NUMBER", "number no नंबर"],
-  ["KE", "ke ka ki के का की"],
+  ["KE", "ke ka ki pe par के का की पे पर"],
   ["REJECT", "reject rejected rijekt rijact रिजेक्ट रिजेक्टेड"],
   ["WALE", "wale wala wali vale vala वाले वाला वाली"],
   ["RATE", "rate ret dar bhav रेट दर भाव"],

@@ -86,8 +86,25 @@ function withPaise(segs: readonly Segment[]): Segment[] {
   return out;
 }
 
+/** "saat ya aath rupaye": both numbers get the same meaning and are marked ambiguous (P10). */
+function withAlternatives(segs: readonly Segment[]): Segment[] {
+  const out = segs.map((s) => ({ ...s }));
+  for (let i = out.length - 2; i >= 1; i--) {
+    const seg = out[i]!;
+    const next = out[i + 1]!;
+    if (!seg.number || !next.number || !seg.tags.includes("YA")) continue;
+    out[i + 1] = { ...next, number: { ...next.number, ambiguous: true } };
+    out[i] = { ...seg, number: { ...seg.number, ambiguous: true }, tags: next.tags };
+  }
+  return out;
+}
+
 export function classify(raw: readonly Segment[], receiptAsked: boolean): Classified {
-  const segs = withPaise(raw);
+  const segs = withAlternatives(withPaise(raw));
+  // A per-dozen or per-hundred word anywhere means no per-piece rate can be read (P15–P18),
+  // whatever the word order: "darjan ke tees rupaye", "per dozen 30 rupees".
+  const allRaw = segs.flatMap((s) => s.tags);
+  const globalBasis: Basis | null = allRaw.includes("DOZEN") ? "dozen" : allRaw.includes("HUNDRED") ? "per_100" : null;
   const items: Item[] = [];
   let target: BatchTarget | null = null;
   let basis: Basis | null = null;
@@ -114,6 +131,12 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
     if (zeroClause(rest, receiptAsked)) zeroReceived = true;
     let role: Role;
     if (has(own, "PIECE") && !isMoney(own)) {
+      if (prev[prev.length - 1] === "PER") {
+        // "per 100 pieces 60 rupees", "har sau piece": N is the rate's basis, never a count.
+        const b = n.fractional || n.ambiguous ? "unknown" : basisOf(n.hundredths / 100);
+        if (b !== "per_piece") basis = basis ?? b;
+        continue;
+      }
       if (has(own, "REJECT")) role = "rejectedCount";
       else if (has(own, "KE") && next?.number && isMoney(splitOwn(next.tags).own)) {
         // "sau piece ke chhe rupaye": a rate for N pieces.
@@ -138,7 +161,8 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
       } else {
         const aur = own.indexOf("AUR");
         const got = own.indexOf("GOT");
-        if (aur >= 0 && got > aur) role = "delta";
+        // "pachaas rupaye aur mile", or "aur pachaas rupaye mile".
+        if ((aur >= 0 && got > aur) || (got >= 0 && prev[prev.length - 1] === "AUR")) role = "delta";
         else if (got >= 0) role = "receivedPaise";
         else if ((has(own, "PER") && has(own, "PIECE")) || has(own, "WALE") || rateBefore(prev)) role = "ratePaise";
         else role = "bareMoney";
@@ -151,10 +175,21 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
     else role = "bare";
 
     const item: Item = { role, n };
-    if (pendingFrom !== undefined) { correction = correction ?? { from: pendingFrom, to: item }; pendingFrom = undefined; continue; }
+    if (pendingFrom !== undefined) {
+      // A second "X nahi Y" in one utterance is kept as an extra item, so the parser asks.
+      if (correction) items.push(item);
+      else correction = { from: pendingFrom, to: item };
+      pendingFrom = undefined;
+      continue;
+    }
     if (rest[0] === "NAHI" && !zeroClause(rest, receiptAsked) && i + 1 < segs.length) { pendingFrom = n; continue; }
     items.push(item);
   }
   const allTags = segs.flatMap((s) => s.tags);
+  if (globalBasis !== null) {
+    // Never keep a rate next to a basis word; other values (pieces, received) stay.
+    const keep = items.filter((it) => it.role !== "ratePaise" && it.role !== "bareMoney");
+    return { items: keep, target, basis: basis ?? globalBasis, zeroReceived, newHandover, correction: null, allTags };
+  }
   return { items, target, basis, zeroReceived, newHandover, correction, allTags };
 }
