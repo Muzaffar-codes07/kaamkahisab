@@ -253,6 +253,28 @@ describe("workflow: read-back and consent", () => {
     expect(h.all("apply")).toHaveLength(1);
   });
 
+  it("a question during the read-back keeps her other figures and clears only the one in question", () => {
+    const h = readyToConfirm();
+    h.send({ type: "parsed", result: { kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: {} } });
+    expect(h.model.state).toBe("DRAFT");
+    expect(h.model.requestedField).toBe("ratePaise");
+    expect(h.model.confirmationRevision).toBeNull();
+    expect(h.model.draft?.values).toMatchObject({ pieces: 20, receivedPaise: 4000 });
+    expect(h.model.draft?.values.ratePaise).toBeUndefined();
+    h.send({ type: "parsed", result: { kind: "draft", intent: "create", target: null, fields: { ratePaise: 700 } } });
+    expect(h.model.state).toBe("READBACK");
+    expect(h.model.draft?.values).toMatchObject({ pieces: 20, ratePaise: 700, receivedPaise: 4000 });
+  });
+
+  it("a per-dozen rate during the read-back keeps pieces and payment, and asks for a per-piece rate", () => {
+    const h = readyToConfirm();
+    h.send({ type: "parsed", result: { kind: "unsupported_rate_basis", basis: "dozen", fields: {} } });
+    expect(h.model.requestedField).toBe("ratePaise");
+    expect(h.model.lastReply?.replyId).toBe("unsupported_rate_basis");
+    expect(h.model.draft?.values).toMatchObject({ pieces: 20, receivedPaise: 4000 });
+    expect(h.model.draft?.values.ratePaise).toBeUndefined();
+  });
+
   it("not understood: the app says so and the draft is kept", () => {
     const h = readyToConfirm();
     const draft = h.model.draft;
