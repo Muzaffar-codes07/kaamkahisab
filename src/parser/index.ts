@@ -230,6 +230,8 @@ function decide(words: string, context: ParseContext): ParseResult {
   }
   if (answering) return empty ? clarify(requested, "missing", {}) : { kind: "draft", intent: "create", fields, target: null };
   if (empty) return { kind: "not_understood" };
+  // "Batch teen ka rate saat rupaye": a change to a named saved batch; the workflow resolves it.
+  if (target !== null && !c.newHandover) return { kind: "draft", intent: "correct", fields, target };
   // With a draft open, a partial statement edits it; "N piece diye" starts a new batch.
   if (hasValues(context.draft) && !c.newHandover) return { kind: "draft", intent: "correct", fields, target };
   const missing = CREATE_ORDER.find((f) => fields[f] === undefined);
