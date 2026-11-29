@@ -53,6 +53,16 @@ export function calculate(draft: DraftValues): CalculationResult {
   };
 }
 
-export function explain(_batch: Batch): readonly ExplanationRow[] {
-  throw new Error("not implemented");
+export function explain(batch: Batch): readonly ExplanationRow[] {
+  const result = calculate(batch);
+  if (result.status === "INVALID") throw new Error("Cannot explain an invalid batch");
+
+  const { pieces, ratePaise, receivedPaise, rejectedCount } = result.values;
+  const { grossPaise, remainingPaise } = result.totals;
+  return [
+    { kind: "gross", pieces, ratePaise, grossPaise },
+    { kind: "received", receivedPaise },
+    { kind: "remaining", remainingPaise },
+    { kind: "rejected", rejectedCount },
+  ];
 }

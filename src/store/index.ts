@@ -2,8 +2,7 @@ import type {
   ApplyOptions, ApplyResult, Batch, BatchId, ExternalStorageChange, FrozenChange, ListBatchesResult,
   LookupResult, ReadBatchResult, UnreadableRecord, Unsubscribe,
 } from "../contract";
-import { calculate } from "../money";
-import { decodeBatch, isId, isOperation, sameOperation } from "./records";
+import { calculateChange, decodeBatch, isId, isOperation, nextBatch, sameOperation } from "./records";
 
 const batchPrefix = "kkh.batch.";
 const unavailable = "Browser storage is unavailable.";
@@ -57,42 +56,57 @@ function lookupRecord(record: ReadBatchResult, change: FrozenChange): LookupResu
 }
 
 export function apply(change: FrozenChange, options?: ApplyOptions): ApplyResult {
-  if (change.kind !== "create" || (options?.simulate && options.simulate !== "none")) {
-    throw new Error("not implemented");
-  }
+  if (options?.simulate && options.simulate !== "none") throw new Error("not implemented");
 
-  const result = calculate(change.payload);
-  if (result.status === "INVALID") return result;
+  const storage = browserStorage();
+  if (!storage) return { status: "KNOWN_FAILED", reason: unavailable };
+  if (!isOperation(change)) return { status: "KNOWN_FAILED", reason: "The frozen change is invalid." };
 
-  const { batchId, opId, payload: { createdAt } } = change;
+  const { batchId } = change;
   const key = batchPrefix + batchId;
-  const batch: Batch = {
-    ...result.values,
-    id: batchId,
-    schemaVersion: 1,
-    revision: 1,
-    createdAt,
-    appliedOpIds: [opId],
-    history: [{ opId, kind: "create", time: createdAt, before: null, after: result.values, change }],
-  };
-
-  let storage: Storage;
-  let raw: string;
+  let serialized: string;
   try {
-    storage = window.localStorage;
-    raw = JSON.stringify(batch);
-    if (storage.getItem(key) !== null) {
-      return { status: "CONFLICT", reason: "This batch ID already has a stored record." };
+    const raw = storage.getItem(key);
+    const record = readRaw(raw, key, batchId);
+    const existing = lookupRecord(record, change);
+    if (existing.status === "FOUND") return { status: "VERIFIED", batch: existing.batch };
+    if (existing.status === "UNREADABLE") return { status: "KNOWN_FAILED", reason: existing.reason };
+    if (existing.status === "CONFLICT") return existing;
+
+    const before = record.status === "FOUND" ? record.batch : null;
+    const result = calculateChange(change, before);
+    if (result.status === "INVALID") return result;
+    serialized = JSON.stringify(nextBatch(change, before, result.values));
+
+    // Check again at the write boundary. Storage has no atomic compare-and-set.
+    const latest = storage.getItem(key);
+    if (latest !== raw) {
+      const current = lookupRecord(readRaw(latest, key, batchId), change);
+      if (current.status === "FOUND") return { status: "VERIFIED", batch: current.batch };
+      if (current.status === "UNREADABLE") return { status: "KNOWN_FAILED", reason: current.reason };
+      return { status: "CONFLICT", reason: "The saved batch changed before writing." };
     }
   } catch {
-    return { status: "KNOWN_FAILED", reason: "Browser storage could not be read before writing." };
+    return { status: "KNOWN_FAILED", reason: "The save stopped before writing." };
   }
 
   try {
-    storage.setItem(key, raw);
-    if (storage.getItem(key) === raw) return { status: "VERIFIED", batch };
+    storage.setItem(key, serialized);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "QuotaExceededError") {
+      return { status: "KNOWN_FAILED", reason: "Browser storage could not accept the batch." };
+    }
+    return { status: "UNVERIFIED", reason: "The write outcome could not be determined." };
+  }
+
+  try {
+    const saved = storage.getItem(key);
+    if (saved === serialized) {
+      const record = readRaw(saved, key, batchId);
+      if (record.status === "FOUND") return { status: "VERIFIED", batch: record.batch };
+    }
   } catch {
-    return { status: "UNVERIFIED", reason: "The save could not be verified." };
+    return { status: "UNVERIFIED", reason: "The written batch could not be read back." };
   }
   return { status: "UNVERIFIED", reason: "The read-back did not match the written batch." };
 }
