@@ -1,0 +1,253 @@
+// Lane A app runtime: carries out the workflow's effects with the real lanes (or test
+// stand-ins) and feeds their results back as events. Plain TypeScript, no React.
+import type {
+  ApplyOptions, ApplyResult, ExternalStorageChange, FrozenChange, ListBatchesResult, LookupResult,
+  ParseContext, ParseResult, Reply, ReplyId, ReplyValues, SaveSimulation, SpeechAdapter, Unsubscribe,
+  WorkflowEffect, WorkflowEvent,
+} from "../contract";
+import { createWorkflow, defaultDeps, transition, type ControllerModel, type WorkflowDeps } from "../workflow";
+
+/** The lanes the runtime calls. main.tsx passes the real modules; tests pass stand-ins. */
+export interface AppPorts {
+  readonly parse: (words: string, context: ParseContext) => ParseResult;
+  readonly formatReply: (replyId: ReplyId, values: ReplyValues) => string;
+  readonly store: {
+    readonly apply: (change: FrozenChange, options?: ApplyOptions) => ApplyResult;
+    readonly lookup: (change: FrozenChange) => LookupResult;
+    readonly listBatches: () => ListBatchesResult;
+    readonly subscribeToExternalChanges: (listener: (change: ExternalStorageChange) => void) => Unsubscribe;
+  };
+  readonly speech: SpeechAdapter;
+  readonly workflowDeps?: WorkflowDeps;
+}
+
+/** A part whose code still throws "not implemented". */
+export type Lane = "parser" | "speech-text" | "money" | "store";
+
+export interface Caption {
+  readonly replyId: ReplyId;
+  /** Exactly the text spoken, or for a developer fallback the marked text that is never spoken. */
+  readonly text: string;
+  readonly developerFallback: boolean;
+}
+
+export interface AppView {
+  readonly model: ControllerModel;
+  /** The latest batch list read for display; null until first loaded. */
+  readonly batches: ListBatchesResult | null;
+  /** Captions for the replies of the most recent turn, in speaking order. */
+  readonly captions: readonly Caption[];
+  readonly interim: string;
+  readonly lastFinal: string;
+  readonly notReady: readonly Lane[];
+  readonly simulation: SaveSimulation;
+  readonly listening: boolean;
+  readonly speaking: boolean;
+  /** Set when a step failed for a reason other than an unbuilt lane. */
+  readonly lastError: string | null;
+}
+
+export interface AppRuntime {
+  readonly view: () => AppView;
+  readonly subscribe: (listener: (view: AppView) => void) => Unsubscribe;
+  readonly dispatch: (event: WorkflowEvent) => void;
+  /** Resolves when queued speech and its follow-up events have settled (tests, shutdown). */
+  readonly idle: () => Promise<void>;
+  readonly dispose: () => void;
+}
+
+class NotReady extends Error {
+  constructor(readonly lane: Lane) {
+    super(`${lane} not implemented`);
+  }
+}
+
+/** Calls a lane function, turning its "not implemented" placeholder into a tagged NotReady. */
+function guard<A extends unknown[], R>(lane: Lane, fn: (...args: A) => R): (...args: A) => R {
+  return (...args: A) => {
+    try {
+      return fn(...args);
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === "not implemented") throw new NotReady(lane);
+      throw cause;
+    }
+  };
+}
+
+/** Developer-only caption for a reply lane B can't format yet. Marked, never spoken. */
+export function developerFallback(replyId: ReplyId, values: ReplyValues): string {
+  const pairs = Object.entries(values).map(([k, v]) => `${k}=${v}`).join(" ");
+  return `[dev] ${replyId}${pairs ? ` ${pairs}` : ""}`;
+}
+
+export function createAppRuntime(ports: AppPorts): AppRuntime {
+  const base = ports.workflowDeps ?? defaultDeps;
+  const deps: WorkflowDeps = {
+    ...base,
+    calculate: guard("money", base.calculate),
+    explain: guard("money", base.explain),
+    readBatch: guard("store", base.readBatch),
+    listBatches: guard("store", base.listBatches),
+  };
+  const parse = guard("parser", ports.parse);
+  const formatReply = guard("speech-text", ports.formatReply);
+
+  let view: AppView = {
+    model: createWorkflow(), batches: null, captions: [], interim: "", lastFinal: "", notReady: [],
+    simulation: "none", listening: false, speaking: false, lastError: null,
+  };
+  const listeners = new Set<(view: AppView) => void>();
+  const queue: WorkflowEvent[] = [];
+  let draining = false;
+  let disposed = false;
+  /** Replies are spoken strictly in order; each one waits for the one before. */
+  let speechChain: Promise<void> = Promise.resolve();
+
+  function update(patch: Partial<AppView>): void {
+    view = { ...view, ...patch };
+    for (const listener of listeners) listener(view);
+  }
+
+  function markNotReady(lane: Lane): void {
+    if (!view.notReady.includes(lane)) update({ notReady: [...view.notReady, lane] });
+  }
+
+  function fail(cause: unknown): void {
+    if (cause instanceof NotReady) markNotReady(cause.lane);
+    else update({ lastError: cause instanceof Error ? cause.message : String(cause) });
+  }
+
+  /** FIFO: an event raised while another is being handled waits its turn, never re-enters. */
+  function dispatch(event: WorkflowEvent): void {
+    if (disposed) return;
+    queue.push(event);
+    if (draining) return;
+    draining = true;
+    try {
+      while (queue.length > 0) step(queue.shift()!);
+    } finally {
+      draining = false;
+    }
+  }
+
+  function step(event: WorkflowEvent): void {
+    let result;
+    try {
+      result = transition(view.model, event, deps);
+    } catch (cause) {
+      // The model stays as it was: an unbuilt lane never moves the conversation on.
+      fail(cause);
+      return;
+    }
+    const replies = result.effects.filter((e): e is Extract<WorkflowEffect, { type: "reply" }> => e.type === "reply");
+    // A new turn replaces the captions. The "no voice" notice is added under the read-back it
+    // belongs to instead: in reduced mode she confirms by reading that caption.
+    const newTurn = replies.some((r) => r.reply.replyId !== "tts_unavailable");
+    update({ model: result.model, ...(newTurn ? { captions: [] } : {}) });
+    for (const effect of result.effects) run(effect);
+  }
+
+  function run(effect: WorkflowEffect): void {
+    switch (effect.type) {
+      case "parse": {
+        let parsed: ParseResult;
+        try {
+          parsed = parse(effect.text, effect.context);
+        } catch (cause) {
+          fail(cause);
+          return;
+        }
+        dispatch({ type: "parsed", result: parsed });
+        return;
+      }
+      case "stop_mic":
+        stopMic();
+        return;
+      case "reply":
+        say(effect.reply, effect.draftRevision);
+        return;
+      case "apply":
+      case "lookup":
+      case "reload_records":
+        return; // S2: store effects.
+    }
+  }
+
+  function stopMic(): void {
+    try {
+      ports.speech.stop();
+    } catch (cause) {
+      fail(cause);
+    }
+    if (view.listening) update({ listening: false });
+  }
+
+  /** Formats, captions and speaks one reply, after any reply already queued. */
+  function say(reply: Reply, draftRevision: number): void {
+    let caption: Caption;
+    try {
+      caption = { replyId: reply.replyId, text: formatReply(reply.replyId, reply.values), developerFallback: false };
+    } catch (cause) {
+      fail(cause);
+      caption = { replyId: reply.replyId, text: developerFallback(reply.replyId, reply.values), developerFallback: true };
+    }
+    update({ captions: [...view.captions, caption] });
+    const isReadback = reply.replyId === "readback";
+    speechChain = speechChain.then(async () => {
+      if (disposed) return;
+      // The developer fallback is never spoken; without a spoken read-back consent is reduced-function.
+      const spoken = caption.developerFallback ? false : await speak(caption.text);
+      if (isReadback && !disposed) dispatch({ type: "readback_completed", draftRevision, reducedFunction: !spoken });
+    });
+  }
+
+  /** True only when a hi-IN voice spoke the whole text. */
+  async function speak(text: string): Promise<boolean> {
+    let voiceURI: string | undefined;
+    try {
+      voiceURI = ports.speech.capabilities().hindiVoices[0]?.voiceURI;
+    } catch {
+      voiceURI = undefined;
+    }
+    if (!voiceURI) return false;
+    stopMic(); // the mic is never open while the app speaks
+    update({ speaking: true });
+    try {
+      await ports.speech.speak(text, voiceURI);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (!disposed) update({ speaking: false });
+    }
+  }
+
+  return {
+    view: () => view,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    dispatch,
+    idle: async () => {
+      // Speech can queue more speech (a reply after readback_completed); wait until it is quiet.
+      let seen: Promise<void> | null = null;
+      while (seen !== speechChain) {
+        seen = speechChain;
+        await seen;
+      }
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      queue.length = 0;
+      listeners.clear();
+      try {
+        ports.speech.cancelSpeech();
+        ports.speech.stop();
+      } catch {
+        // Shutting down: nothing left to report to.
+      }
+    },
+  };
+}
