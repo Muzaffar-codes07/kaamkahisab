@@ -43,6 +43,10 @@ You need Node.js 24 (see `.nvmrc`).
 
 On Windows, run tests through `npm test`. It starts vitest with an upper-case drive letter, because a lower-case `c:\` working directory makes every suite fail.
 
+## Live link (optional)
+
+GitHub Pages is not enabled for this repository yet, so there is no live link. A repository admin must set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. After that, run **Actions → Deploy to GitHub Pages → Run workflow** on `main`; the workflow is manual-only and publishes to <https://muzaffar-codes07.github.io/kaamkahisab/>. The speech test page will be at `/speech-test.html` on that site.
+
 ## Speech and privacy
 
 - **Hearing:** the app uses the browser's own speech recognition, set to Hindi (`hi-IN`). Use Chrome: Brave turns the speech service off, so the talk button does nothing there. Chrome only allows the microphone on `localhost` or HTTPS.
