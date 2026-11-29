@@ -33,8 +33,6 @@ describe("contract", () => {
   const placeholders: readonly [string, () => unknown][] = [
     ["parser.parse", () => parse("bees piece diye", context)],
     ["speech-text.formatReply", () => formatReply("readback", WORKED_EXAMPLE.draft)],
-    ["store.apply fail-before-write simulation", () => apply(change, { simulate: "fail_before_write" })],
-    ["store.apply lost-acknowledgement simulation", () => apply(change, { simulate: "ack_lost_after_write" })],
     ["store.subscribeToExternalChanges", () => subscribeToExternalChanges(() => {})],
   ];
   it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
@@ -121,6 +119,25 @@ describe("contract", () => {
         { kind: "remaining", remainingPaise: 8000 },
         { kind: "rejected", rejectedCount: 0 },
       ]);
+    });
+  });
+
+  it("store.apply fail-before-write simulation leaves the stored batch intact", () => {
+    withMemoryStorage(({ storage }) => {
+      const saved = apply(create);
+      expect(saved.status).toBe("VERIFIED");
+      expect(apply(change, { simulate: "fail_before_write" })).toMatchObject({ status: "KNOWN_FAILED" });
+      expect(storage.setItem).toHaveBeenCalledTimes(1);
+      expect(readBatch("3")).toEqual({ ...saved, status: "FOUND" });
+    });
+  });
+
+  it("store.apply lost-acknowledgement simulation writes the payment once", () => {
+    withMemoryStorage(({ storage }) => {
+      expect(apply(create).status).toBe("VERIFIED");
+      expect(apply(change, { simulate: "ack_lost_after_write" })).toMatchObject({ status: "UNVERIFIED" });
+      expect(readBatch("3")).toMatchObject({ status: "FOUND", batch: { revision: 2, receivedPaise: 9000 } });
+      expect(storage.setItem).toHaveBeenCalledTimes(2);
     });
   });
 });
