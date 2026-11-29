@@ -135,10 +135,13 @@ const ZERO: NumberPhrase = { hundredths: 0, fractional: false, precision: false,
 
 /** Parses what she said, in the workflow's current context, into one ParseResult. */
 export function parse(words: string, context: ParseContext): ParseResult {
-  const result = decide(words, context);
-  // Outside an asked question, the workflow replaces the open create draft with a clarify's or
-  // unsupported basis's fields (onParsed → mergeCreateDraft). When she is editing that draft,
-  // carry it, so a question about one value never wipes the others.
+  return withoutAskedValue(carryOpenDraft(decide(words, context), context, words));
+}
+
+/** Outside an asked question, the workflow may replace the open create draft with a clarify's or
+ * unsupported basis's fields (onParsed → mergeCreateDraft). When she is editing that draft, carry
+ * it, so a question about one value never wipes the others. A new handover is never carried. */
+function carryOpenDraft(result: ParseResult, context: ParseContext, words: string): ParseResult {
   if (!editingDraft(context, words)) return result;
   if (result.kind === "clarify" || result.kind === "incoming_or_handed_over") {
     return { ...result, fields: { ...context.draft, ...result.fields } };
@@ -148,6 +151,14 @@ export function parse(words: string, context: ParseContext): ParseResult {
     return { ...result, fields: { ...kept, ...result.fields } };
   }
   return result;
+}
+
+/** A question about a value never sends that value back: an old figure must not stay in the
+ * draft (or be read back) while it is being asked again. */
+function withoutAskedValue(result: ParseResult): ParseResult {
+  if (result.kind !== "clarify" || !isField(result.field) || !(result.field in result.fields)) return result;
+  const { [result.field]: _asked, ...rest } = result.fields;
+  return { ...result, fields: rest };
 }
 
 /** True when there is an open draft and this utterance edits it rather than answering or starting anew. */

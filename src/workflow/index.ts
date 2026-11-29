@@ -200,7 +200,7 @@ function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): Contr
       if (inFlight(m)) return stay(m);
       // The amendment keeps its kind, base revision and batch while the question is asked.
       if (isOpenAmendDraft(m)) return ask(m, r.field, r.reason);
-      const draft = mergeCreateDraft(m, r.fields, "voice", answering(m));
+      const draft = keepOpenCreate(m, r.fields, r.reason === "missing" ? null : r.field);
       return ask(bump(m, draft), r.field, r.reason);
     }
     case "unsupported_rate_basis": {
@@ -208,7 +208,7 @@ function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): Contr
       if (isOpenAmendDraft(m)) return sayAll({ ...m, state: "DRAFT", confirmationRevision: null, requestedField: "ratePaise" },
         [reply("unsupported_rate_basis", { basis: r.basis })]);
       const { ratePaise: _drop, ...rest } = r.fields;
-      const draft = mergeCreateDraft(m, rest, "voice", answering(m));
+      const draft = keepOpenCreate(m, rest, "ratePaise");
       const next = { ...bump(m, draft), state: "DRAFT" as const, requestedField: "ratePaise" as const };
       return say(next, reply("unsupported_rate_basis", { basis: r.basis }));
     }
@@ -225,7 +225,8 @@ function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): Contr
     }
     case "confirm": return onConfirm(m, deps);
     case "replay": return onReplay(m, deps);
-    case "not_understood": return say(m, reply("not_understood", {}));
+    // A press that was not understood ends the listening turn: back to IDLE, any draft kept.
+    case "not_understood": return say(m.state === "LISTENING" ? { ...m, state: "IDLE" } : m, reply("not_understood", {}));
     case "cancel": return onCancel(m);
     case "add_payment":
     case "set_rejected":
@@ -657,6 +658,16 @@ function mergeCreateDraft(
 }
 
 /** Every change to the draft is a new revision and clears any earlier confirmation. */
+/** A question about an open new-batch draft (e.g. "chhe ya saat" during the read-back) keeps her
+ * other figures instead of replacing the draft. The figure in question is cleared, so a stale
+ * value is never read back or confirmed while it is being asked again. */
+function keepOpenCreate(m: ControllerModel, fields: DraftFields, inQuestion: ClarificationField | null): WorkflowDraft {
+  const draft = mergeCreateDraft(m, fields, "voice", answering(m) || isOpenCreateDraft(m));
+  if (inQuestion === null || !(inQuestion in draft.values) || definedOnly(fields)[inQuestion as keyof DraftFields] !== undefined) return draft;
+  const { [inQuestion as keyof DraftFields]: _cleared, ...values } = draft.values;
+  return { ...draft, values: values as WorkflowDraft["values"] };
+}
+
 function bump(m: ControllerModel, draft: WorkflowDraft): ControllerModel {
   return { ...m, draft, draftRevision: m.draftRevision + 1, confirmationRevision: null };
 }

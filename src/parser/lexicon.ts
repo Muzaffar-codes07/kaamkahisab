@@ -112,7 +112,7 @@ const TAGS: readonly (readonly [Tag, string])[] = [
   ["REPEAT", "repeat रिपीट"],
   ["KITNA", "kitna kitne kitni कितना कितने कितनी"],
   ["BAAKI", "baaki baki bacha bache bakaya बाकी बाक़ी बचा बचे बकाया"],
-  ["SAMJHAO", "samjhao samjhaiye samjhaao samjha samjhaie समझाओ समझाइए समझाइये समझा"],
+  ["SAMJHAO", "samjhao samjhaiye samjhaao samjha samjhaie samjho समझाओ समझाइए समझाइये समझा समझो"],
   ["HISAAB", "hisaab hisab हिसाब"],
   ["BALANCE", "balance बैलेंस"],
   ["FILLER_OK", "ji hai hain bilkul जी है हैं बिल्कुल बिलकुल"],
