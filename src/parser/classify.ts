@@ -15,6 +15,8 @@ export interface Item {
 export interface Classified {
   readonly items: readonly Item[];
   readonly target: BatchTarget | null;
+  /** A batch was named but unclearly: a bad number, "ya" at the reference, or two different references. */
+  readonly targetUnclear: boolean;
   readonly basis: Basis | null;
   readonly zeroReceived: boolean;
   readonly newHandover: boolean; // "N piece diye": a fresh batch, not an edit of the open draft
@@ -78,8 +80,10 @@ function withPaise(segs: readonly Segment[]): Segment[] {
     if (prev && prevBareRupees) {
       const sum = prev.number!.hundredths + paise.hundredths;
       out[out.length - 1] = {
+        // Both parts' flags carry over: "6 rupaye -50 paise" must not become ₹6.50.
         number: { ...prev.number!, hundredths: sum, fractional: sum % 100 !== 0, precision: prev.number!.precision || paise.precision,
-          ambiguous: prev.number!.ambiguous || paise.ambiguous },
+          ambiguous: prev.number!.ambiguous || paise.ambiguous,
+          unsafe: prev.number!.unsafe || paise.unsafe || !Number.isSafeInteger(sum) },
         tags: ["RUPEE", ...seg.tags.filter((t) => t !== "PAISA")], words: [...prev.words, ...seg.words],
       };
     } else {
@@ -110,6 +114,7 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
   let dozenCounts = 0; // "do darjan piece": darjan as a count, not a rate basis
   const items: Item[] = [];
   let target: BatchTarget | null = null;
+  let targetUnclear = false;
   let basis: Basis | null = null;
   let zeroReceived = zeroClause(segs[0]!.tags, receiptAsked);
   let newHandover = false;
@@ -126,8 +131,12 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
     const prev = segs[i - 1]!.tags;
     const next = segs[i + 1];
     if (isBatchRef(prev)) {
-      const whole = !n.fractional && !n.ambiguous && !n.unsafe && !n.precision;
-      if (whole && target === null) target = { kind: "spoken", reference: String(n.hundredths / 100) };
+      // A named batch must be exactly one clear number. Never fall back to the selection or
+      // pick the first of two: "batch teen ya chaar", "batch minus chaar", "batch teen aur batch chaar".
+      const clean = !n.fractional && !n.ambiguous && !n.unsafe && !n.precision && !has(seg.tags, "YA");
+      const reference = String(n.hundredths / 100);
+      if (!clean || (target?.kind === "spoken" && target.reference !== reference)) targetUnclear = true;
+      else if (target === null) target = { kind: "spoken", reference };
       continue;
     }
     const { own, rest } = splitOwn(seg.tags);
@@ -205,7 +214,7 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
   if (globalBasis !== null) {
     // Never keep a rate next to a basis word; other values (pieces, received) stay.
     const keep = items.filter((it) => it.role !== "ratePaise" && it.role !== "bareMoney");
-    return { items: keep, target, basis: basis ?? globalBasis, zeroReceived, newHandover, correction: null, allTags };
+    return { items: keep, target, targetUnclear, basis: basis ?? globalBasis, zeroReceived, newHandover, correction: null, allTags };
   }
-  return { items, target, basis, zeroReceived, newHandover, correction, allTags };
+  return { items, target, targetUnclear, basis, zeroReceived, newHandover, correction, allTags };
 }

@@ -44,10 +44,12 @@ function command(tokens: readonly string[], tags: readonly (Tag | undefined)[], 
   // "do"/"दो" in "rehne do" is a word here, not the number two.
   const numbers = content.filter((x, i) => isNumberToken(x.w) && !(isCancel && isDo(x.w) && i === rehne + 1));
   if (numbers.length > 0) return null;
-  if (isCancel) return { kind: "cancel" }; // "rehne do": the workflow settles a pending save first
-  const only = (...allowed: Tag[]) => content.length > 0 && content.every((x) => x.t !== undefined && allowed.includes(x.t));
   const any = (t: Tag) => content.some((x) => x.t === t);
   const negated = any("NAHI");
+  // "rehne do": the workflow settles a pending save first. "cancel nahi" / "rehne do nahi" must
+  // keep the draft, so any "nahi" with a cancel word is not understood rather than a cancel.
+  if (isCancel) return negated ? { kind: "not_understood" } : { kind: "cancel" };
+  const only = (...allowed: Tag[]) => content.length > 0 && content.every((x) => x.t !== undefined && allowed.includes(x.t));
   if (only("HAAN", "SAHI") && !negated) return { kind: "confirm" };
   if (only("HAAN", "SAHI", "NAHI") && negated && (any("HAAN") || any("SAHI"))) {
     return { kind: "not_understood" }; // "haan nahi", "sahi nahi hai": never a confirmation
@@ -166,6 +168,8 @@ function decide(words: string, context: ParseContext): ParseResult {
   if (cmd) return cmd;
 
   const c = classify(segments(tokens), requested === "receivedPaise");
+  // An unclear named batch: ask which, before any intent can act on a wrong or fallback batch.
+  if (c.targetUnclear) return clarify("batch", "ambiguous", {});
   const q = question(c);
   if (q) return q;
 
@@ -203,6 +207,9 @@ function decide(words: string, context: ParseContext): ParseResult {
     if (target === null && requested === null && hasValues(context.draft)) {
       return clarify("correction_field", "ambiguous", context.draft);
     }
+    // An extra payment is one operation: another amount, a bare number or a second payment in the
+    // same utterance can't be represented, so nothing is prepared.
+    if (deltas.length > 1 || c.zeroReceived || items.some((i) => i.role !== "delta")) return { kind: "not_understood" };
     const built = build(deltas.map((i) => ({ role: "receivedPaise" as const, n: i.n })));
     if (!built.ok) return built.result;
     return { kind: "add_payment", deltaPaise: built.fields.receivedPaise!, target };

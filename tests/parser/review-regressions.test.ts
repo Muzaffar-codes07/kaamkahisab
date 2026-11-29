@@ -187,3 +187,59 @@ describe("re-verification of 331b650: regressions from the fixes", () => {
       .toEqual({ kind: "incoming_or_handed_over", fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
   });
 });
+
+describe("PR #16 review (Muzaffar, at 6e035ac): requested changes", () => {
+  const seedAs = (batchId: string) => {
+    const change: FrozenChange = {
+      kind: "create", batchId, opId: `seed-${batchId}`, expectedRevision: null,
+      payload: { pieces: 20, rejectedCount: 0, ratePaise: 600, receivedPaise: 4000, source: "voice", createdAt: "2026-11-29T00:00:00Z" },
+    };
+    expect(apply(change)).toMatchObject({ status: "VERIFIED" });
+  };
+  const unchanged = (batchId: string) => expect(readBatch(batchId)).toMatchObject({ status: "FOUND", batch: { receivedPaise: 4000, revision: 1 } });
+
+  it.each(["batch teen ya chaar mein pachaas rupaye aur mile", "batch minus chaar mein pachaas rupaye aur mile", "batch teen aur batch chaar mein pachaas rupaye aur mile"])(
+    "1 [P1] an unclear named batch asks which, never the selection or the first: %s", (utterance) => {
+      expect(parse(utterance, idle("5"))).toEqual({ kind: "clarify", field: "batch", reason: "ambiguous", fields: {} });
+      withMemoryStorage(() => {
+        seedAs("3"); seedAs("4"); seedAs("5");
+        speak([utterance, "haan"], "5");
+        unchanged("3"); unchanged("4"); unchanged("5");
+      });
+    });
+  it("1 [P1] a clear named batch still wins over the selection", () => {
+    expect(parse("batch teen mein pachaas rupaye aur mile", idle("5")))
+      .toEqual({ kind: "add_payment", deltaPaise: 5000, target: { kind: "spoken", reference: "3" } });
+  });
+
+  it.each(["batch teen mein pachaas rupaye aur mile, chaalis rupaye mile", "batch teen mein pachaas rupaye aur mile, bees"])(
+    "2 [P2] an extra payment with other numbers prepares nothing: %s", (utterance) => {
+      expect(parse(utterance, idle())).toEqual({ kind: "not_understood" });
+      withMemoryStorage(() => {
+        seedAs("3");
+        speak([utterance, "haan"]);
+        unchanged("3");
+      });
+    });
+
+  it.each(["6 rupaye -50 paise", "6 rupaye minus pachaas paise"])("3 [P2] a negative paise part is invalid, not ₹6.50: %s", (utterance) => {
+    expect(parse(utterance, asked("ratePaise"))).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "invalid" });
+    const r = parse(`bees piece diye, ${utterance} har piece, chaalis rupaye mile`, idle());
+    expect(r.kind).toBe("clarify");
+    if (r.kind === "clarify") expect(r.fields.ratePaise).toBeUndefined();
+  });
+  it("3 [P2] positive control: 6 rupaye 50 paise is ₹6.50", () => {
+    expect(parse("6 rupaye 50 paise", asked("ratePaise"))).toMatchObject({ kind: "draft", fields: { ratePaise: 650 } });
+  });
+
+  it.each(["cancel nahi", "rehne do nahi"])("4 [P2] a negated cancel keeps the draft: %s", (utterance) => {
+    expect(parse(utterance, confirming())).toEqual({ kind: "not_understood" });
+    withMemoryStorage(() => {
+      const m = speak(["Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", utterance]);
+      expect(m.draft?.values).toMatchObject({ pieces: 20, ratePaise: 600, receivedPaise: 4000 });
+    });
+  });
+  it("4 [P2] affirmative cancel still cancels", () => {
+    for (const u of ["rehne do", "रहने दो", "cancel"]) expect(parse(u, confirming())).toEqual({ kind: "cancel" });
+  });
+});
