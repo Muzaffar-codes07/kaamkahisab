@@ -40,22 +40,24 @@ export function TalkButton({ view, actions }: { readonly view: AppView; readonly
       aria-pressed={view.listening}
       disabled={blocked}
       onPointerDown={(e) => {
+        if (e.button !== 0) return; // primary button or touch only
         e.currentTarget.setPointerCapture?.(e.pointerId);
         actions.pressTalk();
       }}
       onPointerUp={() => actions.releaseTalk()}
       onPointerCancel={() => actions.releaseTalk()}
+      // Losing the pointer or focus before release must never leave the mic open.
+      onLostPointerCapture={() => actions.releaseTalk()}
+      onBlur={() => actions.releaseTalk()}
       onKeyDown={(e) => {
-        if ((e.key === " " || e.key === "Enter") && !e.repeat) {
-          e.preventDefault();
-          actions.pressTalk();
-        }
+        if (e.key !== " " && e.key !== "Enter") return;
+        e.preventDefault(); // always: no scrolling or click from a held key
+        if (!e.repeat) actions.pressTalk();
       }}
       onKeyUp={(e) => {
-        if (e.key === " " || e.key === "Enter") {
-          e.preventDefault();
-          actions.releaseTalk();
-        }
+        if (e.key !== " " && e.key !== "Enter") return;
+        e.preventDefault();
+        actions.releaseTalk();
       }}
     >
       {view.listening ? "Bol rahe hain — chhodiye jab ho jaaye" : "Dabaa kar boliye"}
@@ -92,8 +94,10 @@ export function PrivacyNotice() {
   return (
     <aside className="privacy">
       <p>
-        Aapki aawaz browser ki speech service ko ja sakti hai. Saved hisaab sirf is phone ke browser mein rehta hai —
-        koi account, backup ya encryption nahi. Browser data saaf karne se hisaab mit jaayega.
+        Aapki aawaz browser ki speech service ko ja sakti hai, aur app ke bole gaye jawab (unke number bhi)
+        network voice se bole ja sakte hain. Isliye bole gaye hisaab ke number phone se bahar ja sakte hain.
+        Saved hisaab sirf is phone ke browser mein rehta hai — koi account, backup ya encryption nahi.
+        Browser data saaf karne se hisaab mit jaayega.
       </p>
     </aside>
   );

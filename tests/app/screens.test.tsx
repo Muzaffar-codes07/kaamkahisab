@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkflowState } from "../../src/contract";
 import { App, AppScreen } from "../../src/app/App";
 import type { AppActions, AppView, Caption } from "../../src/app/runtime";
-import { STATUS_TEXT } from "../../src/app/screens";
+import { STATUS_TEXT, TalkButton } from "../../src/app/screens";
 import { createWorkflow } from "../../src/workflow";
 import { makeRuntime } from "./fakes";
 
@@ -96,8 +96,53 @@ describe("screens: talk button and consent controls", () => {
     expect(button(html(viewFor("READBACK", {}, { draft: DRAFT })), "Haan, sahi hai")).toContain("disabled");
   });
 
-  it("privacy: the speech and storage notice is always shown", () => {
-    expect(html(viewFor("IDLE"))).toContain("speech service");
+  it("privacy: the notice covers outgoing audio, network-voice replies and local-only storage", () => {
+    const out = html(viewFor("IDLE"));
+    expect(out).toContain("speech service");
+    expect(out).toContain("network voice");
+    expect(out).toContain("sirf is phone ke browser");
+  });
+});
+
+describe("screens: hold-to-talk handlers", () => {
+  type Handlers = Record<string, (e: object) => void>;
+  function talk() {
+    const calls: string[] = [];
+    const element = TalkButton({
+      view: viewFor("IDLE"),
+      actions: { pressTalk: () => calls.push("press"), releaseTalk: () => calls.push("release") },
+    });
+    return { calls, on: element.props as Handlers };
+  }
+  const key = (k: string, repeat = false) => {
+    const e = { key: k, repeat, prevented: false, preventDefault() { this.prevented = true; } };
+    return e;
+  };
+
+  it("hold-to-talk: only the primary button starts listening", () => {
+    const { calls, on } = talk();
+    on.onPointerDown!({ button: 2, pointerId: 1, currentTarget: {} });
+    on.onPointerDown!({ button: 0, pointerId: 1, currentTarget: { setPointerCapture() {} } });
+    expect(calls).toEqual(["press"]);
+  });
+
+  it.each(["onPointerUp", "onPointerCancel", "onLostPointerCapture", "onBlur"])("hold-to-talk: %s releases the mic", (handler) => {
+    const { calls, on } = talk();
+    on[handler]!({});
+    expect(calls).toEqual(["release"]);
+  });
+
+  it("hold-to-talk: Space/Enter always block the browser default; a held key starts listening once", () => {
+    const { calls, on } = talk();
+    const first = key(" "), repeat = key(" ", true), up = key(" ");
+    on.onKeyDown!(first);
+    on.onKeyDown!(repeat);
+    on.onKeyUp!(up);
+    expect([first.prevented, repeat.prevented, up.prevented]).toEqual([true, true, true]);
+    expect(calls).toEqual(["press", "release"]);
+    const other = key("a");
+    on.onKeyDown!(other);
+    expect(other.prevented).toBe(false);
   });
 });
 
