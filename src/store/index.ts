@@ -156,6 +156,17 @@ export function listBatches(): ListBatchesResult {
   return { status: "READABLE", batches, unreadable };
 }
 
-export function subscribeToExternalChanges(_listener: (change: ExternalStorageChange) => void): Unsubscribe {
-  throw new Error("not implemented");
+export function subscribeToExternalChanges(listener: (change: ExternalStorageChange) => void): Unsubscribe {
+  const storage = browserStorage();
+  if (!storage) return () => {};
+  const target = window;
+
+  function handleStorage({ storageArea, key }: StorageEvent) {
+    if (storageArea !== storage || (key !== null && !key.startsWith(batchPrefix))) return;
+    const id = key?.slice(batchPrefix.length);
+    listener({ key, batchId: isId(id) ? id : null });
+  }
+
+  target.addEventListener("storage", handleStorage);
+  return () => target.removeEventListener("storage", handleStorage);
 }

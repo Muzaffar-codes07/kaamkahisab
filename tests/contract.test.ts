@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WORKED_EXAMPLE } from "../src/contract";
-import type { FrozenChange, ParseContext, WorkflowModel } from "../src/contract";
+import type { ExternalStorageChange, FrozenChange, ParseContext, WorkflowModel } from "../src/contract";
 import { parse } from "../src/parser";
 import { formatReply } from "../src/speech-text";
 import { calculate, explain } from "../src/money";
@@ -33,7 +33,6 @@ describe("contract", () => {
   const placeholders: readonly [string, () => unknown][] = [
     ["parser.parse", () => parse("bees piece diye", context)],
     ["speech-text.formatReply", () => formatReply("readback", WORKED_EXAMPLE.draft)],
-    ["store.subscribeToExternalChanges", () => subscribeToExternalChanges(() => {})],
   ];
   it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
     expect(call).toThrowError(/^not implemented$/);
@@ -138,6 +137,20 @@ describe("contract", () => {
       expect(apply(change, { simulate: "ack_lost_after_write" })).toMatchObject({ status: "UNVERIFIED" });
       expect(readBatch("3")).toMatchObject({ status: "FOUND", batch: { revision: 2, receivedPaise: 9000 } });
       expect(storage.setItem).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("store.subscribeToExternalChanges reports a batch change and can unsubscribe", () => {
+    withMemoryStorage(({ browser, storage }) => {
+      const changes: ExternalStorageChange[] = [];
+      const unsubscribe = subscribeToExternalChanges((change) => changes.push(change));
+      const dispatch = (key: string) => browser.dispatchEvent(
+        Object.assign(new Event("storage"), { key, storageArea: storage }),
+      );
+      dispatch("kkh.batch.3");
+      unsubscribe();
+      dispatch("kkh.batch.4");
+      expect(changes).toEqual([{ key: "kkh.batch.3", batchId: "3" }]);
     });
   });
 });
