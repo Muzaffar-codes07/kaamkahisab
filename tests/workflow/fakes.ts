@@ -5,7 +5,7 @@ import type {
   HistoryEntry, ListBatchesResult, LookupResult, ReadBatchResult, ApplyResult, ValidationIssue,
   WorkflowEffect, WorkflowEvent, WorkflowModel,
 } from "../../src/contract";
-import { asControllerModel, createWorkflow, transition, type ControllerModel, type WorkflowDeps } from "../../src/workflow";
+import { REPLY_VALUE_KEYS, asControllerModel, createWorkflow, transition, type ControllerModel, type WorkflowDeps } from "../../src/workflow";
 
 const COUNT_FIELDS = ["pieces", "rejectedCount"] as const;
 const MONEY_FIELDS = ["ratePaise", "receivedPaise"] as const;
@@ -194,6 +194,12 @@ export class Harness {
     for (const e of events) {
       const t = transition(this.model, e, this.deps);
       this.model = t.model;
+      for (const fx of t.effects) {
+        // Every reply carries only the documented value keys lane B formats.
+        if (fx.type !== "reply") continue;
+        const extra = Object.keys(fx.reply.values).filter((k) => !REPLY_VALUE_KEYS[fx.reply.replyId].includes(k));
+        if (extra.length) throw new Error(`${fx.reply.replyId} carries undocumented keys: ${extra.join(", ")}`);
+      }
       out.push(...t.effects);
     }
     this.effects.push(...out);

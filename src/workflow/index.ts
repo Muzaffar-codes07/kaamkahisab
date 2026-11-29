@@ -1,7 +1,7 @@
 // Lane A workflow controller (TRD §3, §5). Pure transitions: every side effect is returned
 // as a WorkflowEffect, and every outside read goes through the injected deps.
 import type {
-  Batch, BatchId, BatchValues, CalculationResult, ClarificationField, DraftFields, DraftValues,
+  Batch, BatchId, BatchTarget, BatchValues, CalculationResult, ClarificationField, DraftFields, DraftValues,
   ExplanationRow, FrozenChange, IsoTimestamp, ListBatchesResult, ParseContext, ParseResult,
   ReadBatchResult, Reply, ReplyId, ReplyValues, WorkflowDraft, WorkflowEffect, WorkflowEvent,
   WorkflowModel, WorkflowState, WorkflowTransition,
@@ -27,6 +27,35 @@ export const defaultDeps: WorkflowDeps = {
 
 export type ListenPurpose = Extract<WorkflowEvent, { type: "listen" }>["purpose"];
 
+/** An intent that needs a saved batch; kept while the app asks which batch. */
+export type TargetIntent = Extract<ParseResult, { kind: "draft" | "add_payment" | "set_rejected" | "query" | "explain" }>;
+
+const FIGURES = ["batchId", "pieces", "ratePaise", "receivedPaise", "rejectedCount", "grossPaise", "remainingPaise"] as const;
+/** The value keys each reply may carry, for lane B's formatReply. Money is integer paise.
+ * readback: no `kind`/`batchId` means a new batch; amends add `kind` (correct_rate |
+ * add_payment | set_rejected) and `batchId`, and add_payment adds `deltaPaise`.
+ * clarify_field: `field` is a ClarificationField, `reason` missing | ambiguous | invalid.
+ * unreadable_record: `status` is missing | unreadable; `batchId` may be "" when unknown.
+ * Spoken batch references are matched to saved IDs as ASCII digits ("batch teen" → "3").
+ */
+export const REPLY_VALUE_KEYS: Readonly<Record<ReplyId, readonly string[]>> = {
+  intro: [], replay_offer: [],
+  readback: [...FIGURES, "kind", "deltaPaise"],
+  clarify_field: ["field", "reason"],
+  unsupported_rate_basis: ["basis"],
+  incoming_or_handed_over: [], incoming_not_supported: [], not_understood: [],
+  saved: FIGURES,
+  save_failed: [], unverified: ["batchId"], conflict: ["batchId"],
+  query_balance: FIGURES,
+  explain_gross: ["batchId", "pieces", "ratePaise", "grossPaise"],
+  explain_received: ["batchId", "receivedPaise"],
+  explain_remaining: ["batchId", "remainingPaise"],
+  rejected_count: ["batchId", "rejectedCount"],
+  cancelled: [],
+  unreadable_record: ["batchId", "status"],
+  voice_unavailable: [], tts_unavailable: [],
+};
+
 /** The contract's WorkflowModel plus lane A's own in-memory fields. Still a WorkflowModel. */
 export interface ControllerModel extends WorkflowModel {
   readonly listenPurpose: ListenPurpose | null;
@@ -38,6 +67,8 @@ export interface ControllerModel extends WorkflowModel {
   readonly pastSessions: readonly string[];
   readonly cancelRequested: boolean;
   readonly suspended: boolean;
+  /** The intent waiting for her to say or select which batch. */
+  readonly awaitingBatch: TargetIntent | null;
 }
 
 export interface ControllerTransition extends WorkflowTransition {
@@ -51,7 +82,7 @@ export function createWorkflow(): ControllerModel {
     state: "IDLE", selectedBatchId: null, draft: null, draftRevision: 0,
     confirmationRevision: null, pendingOperation: null, lastReply: null,
     listenPurpose: null, requestedField: null, heardSession: null, heardSegmentIds: [], pastSessions: [],
-    cancelRequested: false, suspended: false,
+    cancelRequested: false, suspended: false, awaitingBatch: null,
   };
 }
 
@@ -67,6 +98,7 @@ export function asControllerModel(model: WorkflowModel): ControllerModel {
     pastSessions: m.pastSessions ?? [],
     cancelRequested: m.cancelRequested ?? false,
     suspended: m.suspended ?? false,
+    awaitingBatch: m.awaitingBatch ?? null,
   };
 }
 
@@ -78,8 +110,9 @@ export function transition(
     case "listen": return onListen(m, event.purpose);
     case "final_transcript": return onFinalTranscript(m, event.transcript);
     case "parsed": return onParsed(m, event.result, deps);
-    case "typed_fields": return onDraftFields(m, event.fields, "typed", true, deps);
-    case "select_batch": return stay({ ...m, selectedBatchId: event.batchId });
+    case "typed_fields":
+      return isOpenAmendDraft(m) ? amendCorrection(m, event.fields, "typed", deps) : onDraftFields(m, event.fields, "typed", true, deps);
+    case "select_batch": return onSelectBatch(m, event.batchId, deps);
     case "readback_completed": return onReadbackCompleted(m, event.draftRevision, event.reducedFunction);
     case "apply_result": return onApplyResult(m, event, deps);
     case "lookup_result":
@@ -128,7 +161,10 @@ function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): Contr
       if (r.intent === "correct" && r.target === null && isOpenCreateDraft(m)) {
         return onDraftFields(m, r.fields, "voice", true, deps);
       }
-      return stay(m); // S3: amending a saved batch.
+      if (r.intent === "correct" && r.target === null && isOpenAmendDraft(m)) {
+        return amendCorrection(m, r.fields, "voice", deps);
+      }
+      return onTargetIntent(m, r, deps);
     case "clarify": {
       if (inFlight(m)) return stay(m);
       const draft = mergeCreateDraft(m, r.fields, "voice", answering(m));
@@ -155,12 +191,12 @@ function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): Contr
     case "confirm": return onConfirm(m, deps);
     case "replay": return onReplay(m, deps);
     case "not_understood": return say(m, reply("not_understood", {}));
-    case "cancel":
+    case "cancel": return onCancel(m);
     case "add_payment":
     case "set_rejected":
     case "query":
     case "explain":
-      return stay(m); // S3.
+      return onTargetIntent(m, r, deps);
   }
 }
 
@@ -191,7 +227,7 @@ function readback(m: ControllerModel, result: Extract<CalculationResult, { statu
   const next: ControllerModel = {
     ...m, state: "READBACK", confirmationRevision: null, requestedField: null, listenPurpose: null,
   };
-  return say(next, reply("readback", readbackValues(result, m.draft?.paymentDeltaPaise ?? null)));
+  return say(next, reply("readback", readbackValues(result, m.draft)));
 }
 
 function onReadbackCompleted(m: ControllerModel, revision: number, reducedFunction: boolean): ControllerTransition {
@@ -209,7 +245,7 @@ function onConfirm(m: ControllerModel, deps: WorkflowDeps): ControllerTransition
   const check = deps.calculate(values);
   if (check.status !== "VALID") return checkDraft({ ...m, state: "DRAFT", confirmationRevision: null }, deps);
   const change = freeze(m.draft, check.values, deps);
-  if (!change) return stay(m); // S3: amend changes.
+  if (!change) return stay(m);
   const next: ControllerModel = { ...m, state: "SAVING", pendingOperation: change, listenPurpose: null };
   return { model: next, effects: [{ type: "apply", change }] };
 }
@@ -224,6 +260,147 @@ function onReplay(m: ControllerModel, deps: WorkflowDeps): ControllerTransition 
   return stay(m);
 }
 
+// ── Saved batches: targets, amends, queries, cancel ─────────────────────────
+
+function onSelectBatch(m: ControllerModel, batchId: BatchId, deps: WorkflowDeps): ControllerTransition {
+  const selected: ControllerModel = { ...m, selectedBatchId: batchId };
+  const pending = m.awaitingBatch;
+  if (!pending || inFlight(m)) return stay(selected);
+  // Her explicit selection answers "which batch?": the waiting intent resumes on it.
+  const target: BatchTarget = { kind: "selected", batchId };
+  return onTargetIntent({ ...selected, awaitingBatch: null, requestedField: null }, { ...pending, target }, deps);
+}
+
+/** Amends, queries and explanations. Each needs exactly one saved batch, never a guess. */
+function onTargetIntent(m: ControllerModel, r: TargetIntent, deps: WorkflowDeps): ControllerTransition {
+  if (inFlight(m)) return stay(m); // S4: the pending save is settled first.
+  const isQuery = r.kind === "query" || r.kind === "explain";
+  // A follow-up amend with no reference stays on the batch of the open amend draft.
+  const openTarget = !isQuery && isOpenAmendDraft(m) ? m.draft?.target ?? null : null;
+  const resolved = resolveBatch(m, r.target ?? openTarget, r, deps);
+  if (!resolved.ok) return resolved.transition;
+  const base: ControllerModel = { ...m, awaitingBatch: null };
+  if (isQuery) return answerQuery(base, r, resolved.batch, deps);
+  return startAmend(base, r, resolved.batch, deps);
+}
+
+type Resolved = { readonly ok: true; readonly batch: Batch } | { readonly ok: false; readonly transition: ControllerTransition };
+
+function resolveBatch(m: ControllerModel, target: BatchTarget | null, r: TargetIntent, deps: WorkflowDeps): Resolved {
+  let id: BatchId | null;
+  if (target?.kind === "selected") id = target.batchId;
+  else if (target?.kind === "spoken") {
+    const ref = target.reference.trim().toLowerCase();
+    const list = deps.listBatches();
+    if (list.status !== "READABLE") return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
+    const hits = list.batches.filter((b) => b.id.toLowerCase() === ref);
+    if (hits.length === 0 && list.unreadable.some((u) => u.batchId?.toLowerCase() === ref)) {
+      return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
+    }
+    if (hits.length !== 1) return { ok: false, transition: askBatch(m, r, hits.length === 0 ? "invalid" : "ambiguous") };
+    id = hits[0]!.id;
+  } else id = m.selectedBatchId;
+  // No reference and no selection: ask, even when only one batch exists.
+  if (id === null) return { ok: false, transition: askBatch(m, r, "missing") };
+  const read = deps.readBatch(id);
+  if (read.status !== "FOUND") {
+    return { ok: false, transition: unreadable(m, id, read.status === "ABSENT" ? "missing" : "unreadable", r) };
+  }
+  return { ok: true, batch: read.batch };
+}
+
+/** Ask which batch, keeping the intent so a selection can resume it. */
+function askBatch(m: ControllerModel, r: TargetIntent, reason: "missing" | "ambiguous" | "invalid"): ControllerTransition {
+  return sayAll(waitForBatch(m, r), [reply("clarify_field", { field: "batch", reason })]);
+}
+
+/** Missing or unreadable record: say so, claim no figures, and ask for a valid batch. */
+function unreadable(m: ControllerModel, batchId: BatchId, status: "missing" | "unreadable", r: TargetIntent): ControllerTransition {
+  const next = waitForBatch({ ...m, selectedBatchId: m.selectedBatchId === batchId ? null : m.selectedBatchId }, r);
+  return sayAll(next, [
+    reply("unreadable_record", { batchId, status }),
+    reply("clarify_field", { field: "batch", reason: "invalid" }),
+  ]);
+}
+
+function waitForBatch(m: ControllerModel, r: TargetIntent): ControllerModel {
+  const isQuery = r.kind === "query" || r.kind === "explain";
+  // A new amend supersedes an uncommitted draft; a question keeps it but voids its consent.
+  if (!isQuery || !m.draft) return { ...clearDraft(m, "IDLE"), requestedField: "batch", awaitingBatch: r };
+  return { ...m, state: "DRAFT", confirmationRevision: null, requestedField: "batch", awaitingBatch: r };
+}
+
+function startAmend(m: ControllerModel, r: TargetIntent, batch: Batch, deps: WorkflowDeps): ControllerTransition {
+  const saved = valuesOf(batch);
+  const target: BatchTarget = { kind: "selected", batchId: batch.id };
+  const draft = (kind: WorkflowDraft["kind"], values: BatchValues, delta: number | null = null): WorkflowDraft =>
+    ({ kind, target, baseRevision: batch.revision, values, paymentDeltaPaise: delta });
+  const fresh = clearDraft(m, "DRAFT");
+  switch (r.kind) {
+    case "add_payment":
+      if (!Number.isSafeInteger(r.deltaPaise) || r.deltaPaise <= 0) {
+        return ask(bump(fresh, draft("add_payment", saved)), "receivedPaise", "invalid");
+      }
+      return checkDraft(bump(fresh, draft("add_payment", {
+        ...saved, receivedPaise: saved.receivedPaise + r.deltaPaise, source: "voice",
+      }, r.deltaPaise)), deps);
+    case "set_rejected":
+      return checkDraft(bump(fresh, draft("set_rejected", { ...saved, rejectedCount: r.rejectedCount, source: "voice" })), deps);
+    case "draft":
+      // A saved batch's only field correction is its rate (TRD §2).
+      if (r.fields.ratePaise === undefined) return ask(fresh, "correction_field", "ambiguous");
+      return checkDraft(bump(fresh, draft("correct_rate", { ...saved, ratePaise: r.fields.ratePaise, source: "voice" })), deps);
+    case "query":
+    case "explain":
+      return stay(m);
+  }
+}
+
+/** "Nahi, aath rupaye": a correction to the open amend draft, re-checked and re-read. */
+function amendCorrection(m: ControllerModel, fields: DraftFields, source: "voice" | "typed", deps: WorkflowDeps): ControllerTransition {
+  const d = m.draft;
+  if (!d || d.kind === "create") return stay(m);
+  const field = d.kind === "correct_rate" ? "ratePaise" : d.kind === "set_rejected" ? "rejectedCount" : null;
+  const value = field ? fields[field] : undefined;
+  if (field === null || value === undefined) return ask({ ...m, confirmationRevision: null }, "correction_field", "ambiguous");
+  const values: DraftValues = { ...d.values, [field]: value, source: d.values.source === "typed" ? "typed" : source };
+  return checkDraft(bump(m, { ...d, values }), deps);
+}
+
+function answerQuery(m: ControllerModel, r: TargetIntent, batch: Batch, deps: WorkflowDeps): ControllerTransition {
+  const calc = deps.calculate(valuesOf(batch));
+  // A stored record that fails validation is unreadable: no balance is claimed from it.
+  if (calc.status !== "VALID") return unreadable(m, batch.id, "unreadable", r);
+  const replies: Reply[] = r.kind === "explain"
+    ? deps.explain(batch).map((row) => explainReply(batch.id, row))
+    : [reply("query_balance", figures(batch, calc))];
+  const openDraft = m.draft !== null && (m.state === "DRAFT" || m.state === "READBACK" || m.state === "AWAITING_CONFIRM");
+  if (!openDraft) {
+    const state: WorkflowState = m.state === "LISTENING" ? "IDLE" : m.state;
+    return sayAll({ ...m, state, requestedField: null }, replies);
+  }
+  // The answer interrupts the pending draft: it is checked and read back afresh before consent.
+  const answered = sayAll({ ...m, requestedField: null }, replies);
+  const reread = checkDraft(bump(answered.model, m.draft!), deps);
+  return { model: reread.model, effects: [...answered.effects, ...reread.effects.filter((e) => e.type !== "stop_mic")] };
+}
+
+function explainReply(batchId: BatchId, row: ExplanationRow): Reply {
+  switch (row.kind) {
+    case "gross": return reply("explain_gross", { batchId, pieces: row.pieces, ratePaise: row.ratePaise, grossPaise: row.grossPaise });
+    case "received": return reply("explain_received", { batchId, receivedPaise: row.receivedPaise });
+    case "remaining": return reply("explain_remaining", { batchId, remainingPaise: row.remainingPaise });
+    case "rejected": return reply("rejected_count", { batchId, rejectedCount: row.rejectedCount });
+  }
+}
+
+/** "Rehne do" discards only an uncommitted draft; nothing saved is undone or denied. */
+function onCancel(m: ControllerModel): ControllerTransition {
+  if (inFlight(m)) return stay(m); // S4: settle the pending save first.
+  if (m.draft === null && m.awaitingBatch === null) return stay(m);
+  return say({ ...clearDraft(m, "IDLE"), awaitingBatch: null }, reply("cancelled", {}));
+}
+
 // ── Save results ─────────────────────────────────────────────────────────────
 
 function onApplyResult(
@@ -235,16 +412,25 @@ function onApplyResult(
 }
 
 function saved(m: ControllerModel, batch: Batch, deps: WorkflowDeps): ControllerTransition {
-  const totals = deps.calculate(batch);
+  const values = figures(batch, deps.calculate(valuesOf(batch)));
+  return say({ ...clearDraft(m, "SAVED"), cancelRequested: false, awaitingBatch: null }, reply("saved", values));
+}
+
+/** A saved batch's figures; totals only when the canonical values calculate as valid. */
+function figures(batch: Batch, calc: CalculationResult): ReplyValues {
   const values: Record<string, string | number> = {
     batchId: batch.id, pieces: batch.pieces, ratePaise: batch.ratePaise, receivedPaise: batch.receivedPaise,
     rejectedCount: batch.rejectedCount,
   };
-  if (totals.status === "VALID") {
-    values.grossPaise = totals.totals.grossPaise;
-    values.remainingPaise = totals.totals.remainingPaise;
+  if (calc.status === "VALID") {
+    values.grossPaise = calc.totals.grossPaise;
+    values.remainingPaise = calc.totals.remainingPaise;
   }
-  return say({ ...clearDraft(m, "SAVED"), cancelRequested: false }, reply("saved", values));
+  return values;
+}
+
+function valuesOf(b: Batch): BatchValues {
+  return { pieces: b.pieces, rejectedCount: b.rejectedCount, ratePaise: b.ratePaise, receivedPaise: b.receivedPaise, source: b.source };
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -261,6 +447,10 @@ function inFlight(m: ControllerModel): boolean {
 
 function isOpenCreateDraft(m: ControllerModel): boolean {
   return m.draft?.kind === "create" && !inFlight(m) && m.state !== "SAVED";
+}
+
+function isOpenAmendDraft(m: ControllerModel): boolean {
+  return m.draft !== null && m.draft.kind !== "create" && !inFlight(m) && m.state !== "SAVED";
 }
 
 function mergeCreateDraft(
@@ -298,11 +488,22 @@ function withDefaults(values: DraftValues): DraftValues {
 }
 
 function freeze(draft: WorkflowDraft, values: BatchValues, deps: WorkflowDeps): FrozenChange | null {
-  if (draft.kind !== "create") return null;
-  return {
-    opId: deps.newId(), batchId: nextBatchId(deps), kind: "create", expectedRevision: null,
-    payload: { ...values, createdAt: deps.now() },
-  };
+  if (draft.kind === "create") {
+    return {
+      opId: deps.newId(), batchId: nextBatchId(deps), kind: "create", expectedRevision: null,
+      payload: { ...values, createdAt: deps.now() },
+    };
+  }
+  if (draft.target?.kind !== "selected" || draft.baseRevision === null) return null;
+  const base = { opId: deps.newId(), batchId: draft.target.batchId, expectedRevision: draft.baseRevision };
+  const source = values.source;
+  switch (draft.kind) {
+    case "correct_rate": return { ...base, kind: "correct_rate", payload: { ratePaise: values.ratePaise, source } };
+    case "set_rejected": return { ...base, kind: "set_rejected", payload: { rejectedCount: values.rejectedCount, source } };
+    case "add_payment":
+      if (draft.paymentDeltaPaise === null) return null;
+      return { ...base, kind: "add_payment", payload: { deltaPaise: draft.paymentDeltaPaise, source } };
+  }
 }
 
 /** Batch IDs are small numbers so they can be spoken ("batch teen"). */
@@ -320,13 +521,17 @@ function clarificationFor(field: string): ClarificationField {
   return "pieces";
 }
 
-function readbackValues(result: Extract<CalculationResult, { status: "VALID" }>, deltaPaise: number | null): ReplyValues {
+function readbackValues(result: Extract<CalculationResult, { status: "VALID" }>, draft: WorkflowDraft | null): ReplyValues {
   const v = result.values;
-  const values: Record<string, number> = {
+  const values: Record<string, string | number> = {
     pieces: v.pieces, ratePaise: v.ratePaise, receivedPaise: v.receivedPaise, rejectedCount: v.rejectedCount,
     grossPaise: result.totals.grossPaise, remainingPaise: result.totals.remainingPaise,
   };
-  if (deltaPaise !== null) values.deltaPaise = deltaPaise;
+  if (draft && draft.kind !== "create") {
+    values.kind = draft.kind;
+    if (draft.target?.kind === "selected") values.batchId = draft.target.batchId;
+  }
+  if (draft?.paymentDeltaPaise != null) values.deltaPaise = draft.paymentDeltaPaise;
   return values;
 }
 
@@ -350,6 +555,11 @@ function stay(m: ControllerModel): ControllerTransition {
 
 /** Every spoken reply stops the mic first, and is mirrored as the caption by the app. */
 function say(m: ControllerModel, r: Reply): ControllerTransition {
-  const effects: WorkflowEffect[] = [{ type: "stop_mic" }, { type: "reply", reply: r, draftRevision: m.draftRevision }];
-  return { model: { ...m, lastReply: r }, effects };
+  return sayAll(m, [r]);
+}
+
+function sayAll(m: ControllerModel, replies: readonly Reply[]): ControllerTransition {
+  const effects: WorkflowEffect[] = [{ type: "stop_mic" }];
+  for (const r of replies) effects.push({ type: "reply", reply: r, draftRevision: m.draftRevision });
+  return { model: { ...m, lastReply: replies.at(-1) ?? m.lastReply }, effects };
 }
