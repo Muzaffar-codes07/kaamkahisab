@@ -604,7 +604,9 @@ function readList(deps: WorkflowDeps): ListBatchesResult {
 
 function saved(m: ControllerModel, batch: Batch, deps: WorkflowDeps): ControllerTransition {
   const values = figures(batch, deps.calculate(valuesOf(batch)));
-  const receipt = say({ ...clearDraft(m, "SAVED"), awaitingBatch: null }, reply("saved", values));
+  // The batch she has just confirmed is the one on screen, so it becomes the selected batch:
+  // "kitna baaki" or "hisaab samjhao" right after a save answers for it. No other path picks one.
+  const receipt = say({ ...clearDraft(m, "SAVED"), awaitingBatch: null, selectedBatchId: batch.id }, reply("saved", values));
   return m.storageRefreshPending ? { ...receipt, effects: [{ type: "reload_records" }, ...receipt.effects] } : receipt;
 }
 

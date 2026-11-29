@@ -345,13 +345,16 @@ describe("workflow: saving (create path)", () => {
     expect(change?.kind === "create" && change.payload.source).toBe("typed");
   });
 
-  it("selection: the controller never selects a batch on its own, even after saving", () => {
+  it("selection: the batch she has just confirmed and saved becomes the selected one", () => {
     const deps = fakeDeps();
     const h = readyToConfirm(new Harness(deps));
+    expect(h.model.selectedBatchId).toBeNull();
     h.send(haan);
     const change = h.model.pendingOperation!;
+    expect(h.model.selectedBatchId).toBeNull(); // not before the save is verified
     h.send({ type: "apply_result", opId: change.opId, result: deps.store.apply(change) });
-    expect(h.model.selectedBatchId).toBeNull();
+    expect(h.model.state).toBe("SAVED");
+    expect(h.model.selectedBatchId).toBe(change.batchId);
   });
 
   it("purity: transition never mutates the model it is given", () => {
