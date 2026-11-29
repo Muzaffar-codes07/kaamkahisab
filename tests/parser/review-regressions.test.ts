@@ -101,7 +101,9 @@ describe("B3: no number is dropped, cut short or chosen between", () => {
     expect(parse("ek sau xyzabc rupaye", asked("receivedPaise"))).toMatchObject({ kind: "clarify", field: "receivedPaise", reason: "ambiguous" });
   });
   it("\"ya\" never picks one alternative", () => {
-    expect(parse("saat ya aath rupaye har piece", confirming())).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: D });
+    // The draft is carried, but never the value being asked about (see "asked value" below).
+    expect(parse("saat ya aath rupaye har piece", confirming()))
+      .toEqual({ kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: { pieces: 20, receivedPaise: 4000 } });
     const r = parse("Tees piece diye, saat ya aath rupaye har piece", idle());
     expect(r).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "ambiguous" });
     if (r.kind === "clarify") expect(r.fields.ratePaise).toBeUndefined();
@@ -332,5 +334,37 @@ describe("PR #16 re-review (Muzaffar, at 9e93d1b): follow-ups to an open amendme
   it("controls: a complete new batch is not limited", () => {
     expect(parse("Bees piece diye, do reject hue, chhe rupaye har piece, chaalis rupaye mile", idle()))
       .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, rejectedCount: 2, ratePaise: 600, receivedPaise: 4000 } });
+  });
+});
+
+describe("PR #38 review: a question never sends back the value it asks about", () => {
+  it.each([
+    ["saat ya aath rupaye har piece", "ratePaise"],
+    ["saath rupaye har piece", "ratePaise"],
+    ["bees ya pachchees piece", "pieces"],
+  ] as const)("during the read-back, %s asks %s without the old value", (utterance, field) => {
+    const r = parse(utterance, confirming());
+    expect(r).toMatchObject({ kind: "clarify", field });
+    if (r.kind === "clarify") expect(r.fields).not.toHaveProperty(field);
+  });
+  it("an invalid corrected value is asked again without the old value", () => {
+    const r = parse("chhe nahi, 1.234 rupaye", confirming());
+    expect(r).toMatchObject({ kind: "clarify", field: "ratePaise", reason: "invalid" });
+    if (r.kind === "clarify") expect(r.fields).toEqual({ pieces: 20, receivedPaise: 4000 });
+  });
+  it("end to end: the old rate is gone from the draft while the rate is asked, and the answer completes it", () => {
+    withMemoryStorage(() => {
+      const m = speak(["Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", "saat ya aath rupaye har piece"]);
+      expect(m.state).toBe("DRAFT");
+      expect(m.draft?.values).toMatchObject({ pieces: 20, receivedPaise: 4000 });
+      expect(m.draft?.values.ratePaise).toBeUndefined();
+      const done = speak(["Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", "saat ya aath rupaye har piece", "saat rupaye", "haan"]);
+      expect(done.state).toBe("SAVED");
+      expect(readBatch("1")).toMatchObject({ status: "FOUND", batch: { pieces: 20, ratePaise: 700, receivedPaise: 4000 } });
+    });
+  });
+  it("a new batch spoken during a read-back carries nothing from the old draft", () => {
+    const r = parse("Tees piece diye, saat ya aath rupaye har piece", confirming());
+    expect(r).toEqual({ kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: { pieces: 30 } });
   });
 });
