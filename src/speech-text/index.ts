@@ -27,7 +27,7 @@ export function rupees(paise: number): string {
   if (p === 25 && r === 1) return "सवा रुपया";
   if (p === 25 && r < 100) return `सवा ${hindiNumber(r)} रुपये`;
   if (p === 75 && r < 99) return `पौने ${hindiNumber(r + 1)} रुपये`;
-  return `${hindiNumber(r)} रुपये ${hindiNumber(p)} पैसे`;
+  return `${hindiNumber(r)} रुपये ${p === 1 ? "एक पैसा" : `${hindiNumber(p)} पैसे`}`;
 }
 
 function pieces(n: number): string {
@@ -48,8 +48,8 @@ function batchName(values: ReplyValues): string {
 function receivedClause(paise: number): string {
   if (paise === 0) return "कुछ नहीं मिला";
   const amount = rupees(paise);
-  // "एक रुपया मिला", "सवा रुपया मिला", "एक पैसा मिला"; plural amounts take "मिले".
-  return /(रुपया|पैसा)$/.test(amount) ? `${amount} मिला` : `${amount} मिले`;
+  // "एक रुपया मिला", "सवा रुपया मिला", "एक पैसा मिला"; anything more takes "मिले".
+  return amount === "एक रुपया" || amount === "सवा रुपया" || amount === "एक पैसा" ? `${amount} मिला` : `${amount} मिले`;
 }
 
 function remainingSentence(values: ReplyValues, lead: string): string {
