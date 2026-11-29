@@ -12,6 +12,12 @@ You build the language part. It turns what she said into fields or a question, a
 
 Edit only these three folders. Everything else belongs to Muzaffar or Vedanshu.
 
+One exception: `tests/contract.test.ts` has a placeholder check for each of your two functions, `parser.parse` and `speech-text.formatReply`. Each check expects the function to throw "not implemented", so it fails once your code works.
+
+- In the PR that implements a function, replace its check with one showing the function works. Don't just delete it; the end of that file shows how Muzaffar did his.
+- Change only those two checks, and nothing else in that file.
+- Vedanshu edits his own checks in the same file. If you both change it at once, whoever merges second pulls `main` and fixes the small conflict.
+
 ## The contract
 
 `src/contract.ts` is frozen. It holds every type that crosses between the three parts, and your functions must match it exactly: `ParseContext`, `ParseResult`, `BatchTarget`, `ClarificationField`, `ReplyId`, `ReplyValues` and `ExplanationRow` (for the Hisaab samjhao sentence).

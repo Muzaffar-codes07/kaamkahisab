@@ -12,6 +12,13 @@ You build the money and saving part: exact paise maths and checks, saving each b
 
 Edit only these three folders. Everything else belongs to Muzaffar or Tuhin.
 
+One exception: `tests/contract.test.ts` has 9 placeholder checks for your functions. They cover `money.calculate`, `money.explain`, the three `store.apply` checks, `store.lookup`, `store.readBatch`, `store.listBatches` and `store.subscribeToExternalChanges`. Each check expects the function to throw "not implemented", so it fails once your code works.
+
+- In the PR that implements a function, replace its check with one showing the function works. Don't just delete it; the end of that file shows how Muzaffar did his.
+- Functions you haven't implemented yet keep their checks.
+- Change only those 9 checks, and nothing else in that file.
+- Tuhin edits his own checks in the same file. If you both change it at once, whoever merges second pulls `main` and fixes the small conflict.
+
 ## The contract
 
 `src/contract.ts` is frozen. It holds every type that crosses between the three parts, and your functions must match it exactly: `Batch`, `BatchValues`, `DraftValues`, `FrozenChange`, `HistoryEntry`, `CalculationResult`, `ValidationCode`, `ExplanationRow`, `ApplyResult`, `ApplyOptions`, `SaveSimulation`, `LookupResult`, `ReadBatchResult`, `ListBatchesResult` and `ExternalStorageChange`.
