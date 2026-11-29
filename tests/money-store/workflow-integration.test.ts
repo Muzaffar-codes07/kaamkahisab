@@ -53,7 +53,7 @@ it("lets the workflow resolve an uncertain payment through the real store withou
   });
 });
 
-it("warns on a ₹660 rate, then still saves it after explicit read-back consent", () => {
+it.each(["660", "660 रुपए"])("warns on %s as a ₹660 rate, then saves it after explicit read-back consent", (utterance) => {
   withMemoryStorage(() => {
     const incomplete = transition(createWorkflow(), {
       type: "parsed",
@@ -61,7 +61,7 @@ it("warns on a ₹660 rate, then still saves it after explicit read-back consent
     });
     expect(incomplete.model).toMatchObject({ state: "DRAFT", requestedField: "ratePaise" });
 
-    const result = parse("660", {
+    const result = parse(utterance, {
       state: "DRAFT", draft: { pieces: 2, receivedPaise: 0 }, requestedField: "ratePaise", selectedBatchId: null,
     });
     expect(result).toEqual({ kind: "draft", intent: "create", target: null, fields: { ratePaise: 66_000 } });
