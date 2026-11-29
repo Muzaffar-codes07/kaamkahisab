@@ -31,11 +31,16 @@ describe("contract", () => {
   });
 
   const placeholders: readonly [string, () => unknown][] = [
-    ["parser.parse", () => parse("bees piece diye", context)],
     ["speech-text.formatReply", () => formatReply("readback", WORKED_EXAMPLE.draft)],
   ];
   it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
     expect(call).toThrowError(/^not implemented$/);
+  });
+  it("parser.parse turns the worked example into draft fields, with no batch chosen", () => {
+    expect(parse("Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", context)).toEqual({
+      kind: "draft", intent: "create", target: null,
+      fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 },
+    });
   });
 
   // Lane A has landed: its rows check the API is present and works, not that it throws.
