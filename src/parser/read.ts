@@ -7,7 +7,7 @@ export interface NumberPhrase {
   readonly fractional: boolean; // not a whole number (fine for money, never for a count)
   readonly precision: boolean;  // more than two decimal places
   readonly ambiguous: boolean;  // numbers run together ("chhe saat"), or a confusable word ("saath")
-  readonly unsafe: boolean;     // too large to be exact
+  readonly unsafe: boolean;     // negative, or too large to be exact: never a valid quantity
 }
 
 /** One number and the marker words that follow it, up to the next number. */
@@ -24,12 +24,16 @@ export function tokenize(text: string): string[] {
   for (let i = 0; i < 4 && /\d,\d{3}(?!\d)/.test(t); i++) t = t.replace(/(\d),(\d{3})(?!\d)/g, "$1$2");
   t = t.replace(/₹\s*(\d+(?:\.\d+)?)/g, " $1 रुपये ");
   t = t.replace(/(?<![a-z])(?:rs|inr)\.?\s*(\d+(?:\.\d+)?)/g, " $1 rupaye ");
+  // Keep a sign: "-6 rupaye" or "₹-6" must not become 6. "20-25" (digit before) stays a range.
+  t = t.replace(/(?<!\d)[-−]\s*(?=\d)/g, " minus ");
   t = t.replace(/(?<!\d)\.|\.(?!\d)/g, " ");
   t = t.replace(/[,।॥;]/g, " | "); // a clause break: numbers either side are not one number
   t = t.replace(/[₹?!:"'`()[\]{}“”‘’…—–\-_/\\]/g, " ");
   t = t.replace(/(\d)(?=[^\d\s.])/g, "$1 ").replace(/([^\d\s.])(?=\d)/g, "$1 ");
   return t.split(/\s+/).filter(Boolean);
 }
+
+const MINUS: ReadonlySet<string> = new Set(["minus", "माइनस"]);
 
 function digits(raw: string): { hundredths: number; precision: boolean } | null {
   const m = /^(\d+)(?:\.(\d+))?$/.exec(raw);
@@ -52,7 +56,14 @@ export function readNumber(tokens: readonly string[], start: number): { phrase: 
   let prefix: number | null = null;
   let ambiguous = false;
   let precision = false;
+  let negative = false;
   let j = start;
+  if (MINUS.has(tokens[j]!)) {
+    // "minus chhe", "-6": a negative amount is never valid, but it must not lose its sign.
+    if (j + 1 >= tokens.length || !isNumberToken(tokens[j + 1]!)) return null;
+    negative = true;
+    j++;
+  }
   for (; j < tokens.length; j++) {
     const raw = tokens[j]!;
     const d = digits(raw);
@@ -99,7 +110,7 @@ export function readNumber(tokens: readonly string[], start: number): { phrase: 
   return {
     phrase: {
       hundredths, fractional: hundredths % 100 !== 0, precision, ambiguous,
-      unsafe: !Number.isSafeInteger(hundredths),
+      unsafe: negative || !Number.isSafeInteger(hundredths),
     },
     next: j,
   };

@@ -39,9 +39,10 @@ function command(tokens: readonly string[], tags: readonly (Tag | undefined)[], 
   const content = tokens.map((w, i) => ({ w, t: tags[i] })).filter((x) => x.t !== "FILLER_OK" && x.w !== "|");
   const rehne = content.findIndex((x) => x.t === "REHNE");
   const after = rehne >= 0 ? content[rehne + 1] : undefined;
-  const isCancel = (after !== undefined && (after.w === "do" || after.t === "DO_IMP")) || content.some((x) => x.t === "CANCEL");
-  // "do" in "rehne do" is a word here, not the number two.
-  const numbers = content.filter((x, i) => isNumberToken(x.w) && !(isCancel && x.w === "do" && i === rehne + 1));
+  const isDo = (w: string) => w === "do" || w === "दो";
+  const isCancel = (after !== undefined && (isDo(after.w) || after.t === "DO_IMP")) || content.some((x) => x.t === "CANCEL");
+  // "do"/"दो" in "rehne do" is a word here, not the number two.
+  const numbers = content.filter((x, i) => isNumberToken(x.w) && !(isCancel && isDo(x.w) && i === rehne + 1));
   if (numbers.length > 0) return null;
   if (isCancel) return { kind: "cancel" }; // "rehne do": the workflow settles a pending save first
   const only = (...allowed: Tag[]) => content.length > 0 && content.every((x) => x.t !== undefined && allowed.includes(x.t));
