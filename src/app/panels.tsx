@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { DraftFields, SaveSimulation, WorkflowDraft } from "../contract";
 import type { AppActions, AppView, Caption } from "./runtime";
 import { formatPaise, initialKeypad, parseKeypad, type KeypadValues } from "./keypad";
+import { batchDisplayOrder } from "../workflow";
 
 const busy = (view: AppView) => view.model.state === "SAVING" || view.model.state === "UNVERIFIED";
 
@@ -44,13 +45,14 @@ function dateLabel(value: string): string {
 }
 export function BatchList({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "selectBatch"> }) {
   const list = view.batches;
+  const batches = list?.status === "READABLE" ? [...list.batches].sort(batchDisplayOrder) : [];
   return <section className="batch-list" aria-labelledby="batches-heading">
     <h2 id="batches-heading">Your batches</h2>
     <p>{view.model.selectedBatchId ? `Selected: batch ${view.model.selectedBatchId}` : "No batch selected. Choose one explicitly for a query or update."}</p>
     {list === null ? <p>Loading records…</p> : list.status === "UNREADABLE" ? <p role="status">Records could not be read. No balance can be shown from this list.</p>
       : <>
         {!list.batches.length && !list.unreadable.length ? <p>No saved batches in this browser yet.</p> : null}
-        <ul>{list.batches.map(batch => <li key={batch.id}>
+        <ul>{batches.map(batch => <li key={batch.id}>
           <button type="button" disabled={busy(view)} aria-pressed={view.model.selectedBatchId === batch.id} onClick={() => actions.selectBatch(batch.id)}>
             <strong>Batch {batch.id}</strong><span>{batch.pieces} pieces · {formatPaise(batch.ratePaise)} per piece</span>
             <small>{dateLabel(batch.createdAt)} IST</small>

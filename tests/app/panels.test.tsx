@@ -80,6 +80,12 @@ describe("app panels: batches and explicit actions", () => {
     const button = nodes(panel).find(n => n.type === "button")!; (button.props.onClick as () => void)();
     expect(selectBatch).toHaveBeenCalledWith("3");
   });
+  it("renders batches newest first so the spoken second batch has the same display order", () => {
+    const older = { ...savedBatch("2", { ...P01, rejectedCount: 0, source: "voice" }), createdAt: "2026-11-28T09:00:00Z" };
+    const newer = { ...savedBatch("3", { ...P01, rejectedCount: 0, source: "voice" }), createdAt: "2026-11-29T09:00:00Z" };
+    const out = renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [older, newer], unreadable: [] } })} actions={actions} />);
+    expect(out.indexOf("<!-- -->3")).toBeLessThan(out.indexOf("<!-- -->2"));
+  });
   it("unreadable records remain visible without a balance or selection button", () => {
     const out = renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [], unreadable: [{ key: "kkh.batch.7", batchId: "7", reason: "corrupt" }] } })} actions={actions} />);
     expect(out.replace(/<!--.*?-->/g, "")).toContain("Batch 7 — unreadable"); expect(out).toContain("Kept in storage"); expect(out).not.toContain("<button");

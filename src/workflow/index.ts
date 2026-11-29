@@ -346,6 +346,11 @@ function onTargetIntent(m: ControllerModel, r: TargetIntent, deps: WorkflowDeps)
 
 type Resolved = { readonly ok: true; readonly batch: Batch } | { readonly ok: false; readonly transition: ControllerTransition };
 
+/** Shared ordering for the visible batch list and spoken ordinals. */
+export function batchDisplayOrder(a: Batch, b: Batch): number {
+  return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+}
+
 function resolveBatch(m: ControllerModel, target: BatchTarget | null, r: TargetIntent, deps: WorkflowDeps): Resolved {
   let id: BatchId | null;
   if (target?.kind === "selected") id = target.batchId;
@@ -356,9 +361,9 @@ function resolveBatch(m: ControllerModel, target: BatchTarget | null, r: TargetI
     if (list.status !== "READABLE") return { ok: false, transition: unreadable(m, ordinal ? "" : ref, "unreadable", r) };
     if (ordinal) {
       const index = Number(ordinal[1]) - 1;
-      const batch = Number.isSafeInteger(index) && index >= 0 ? list.batches[index] : undefined;
+      const batch = Number.isSafeInteger(index) && index >= 0 ? [...list.batches].sort(batchDisplayOrder)[index] : undefined;
       if (!batch) return { ok: false, transition: askBatch(m, r, "invalid") };
-      id = batch.id; // list order matches the batch list shown on screen
+      id = batch.id;
     } else {
       const hits = list.batches.filter((b) => b.id.toLowerCase() === ref);
       const bad = list.unreadable.filter((u) => u.batchId?.toLowerCase() === ref);
