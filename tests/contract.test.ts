@@ -30,15 +30,15 @@ describe("contract", () => {
     expect(totals.remainingPaise).toBe(8000);
   });
 
-  const placeholders: readonly [string, () => unknown][] = [
-    ["parser.parse", () => parse("bees piece diye", context)],
-  ];
-  it.each(placeholders)("%s is present and explicitly unimplemented", (_name, call) => {
-    expect(call).toThrowError(/^not implemented$/);
-  });
   it("speech-text.formatReply reads back the worked example from the figures it is given", () => {
     const text = formatReply("readback", { ...WORKED_EXAMPLE.draft, ...WORKED_EXAMPLE.totals });
     expect(text).toBe("आपने बताया: बीस पीस, छह रुपये हर पीस, चालीस रुपये मिले। आपके हिसाब से अस्सी रुपये बाकी। सही है?");
+  });
+  it("parser.parse turns the worked example into draft fields, with no batch chosen", () => {
+    expect(parse("Bees piece diye, chhe rupaye har piece, chaalis rupaye mile", context)).toEqual({
+      kind: "draft", intent: "create", target: null,
+      fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 },
+    });
   });
 
   // Lane A has landed: its rows check the API is present and works, not that it throws.
