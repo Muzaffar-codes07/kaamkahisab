@@ -30,7 +30,11 @@ export class FakeSpeech implements SpeechAdapter {
     this.calls.push(`speak:${voiceURI}`);
     this.spoken.push(text);
     if (this.outcome === "hold") return new Promise<void>((resolve, reject) => this.held.push({ resolve, reject }));
-    return this.outcome === "resolve" ? Promise.resolve() : Promise.reject(new Error("synthesis-failed"));
+    if (this.outcome === "reject") {
+      this.onEvent({ type: "error", message: "Synthesis: synthesis-failed" });
+      return Promise.reject(new Error("synthesis-failed"));
+    }
+    return Promise.resolve();
   };
   /** Like the real adapter: cancelling settles the playing utterance by rejecting it. */
   cancelSpeech = () => {
@@ -72,6 +76,7 @@ export function makeRuntime(overrides: Partial<AppPorts> = {}): { runtime: AppRu
     ...overrides,
     speech,
   });
+  speech.onEvent = runtime.handleSpeechEvent;
   return { runtime, speech, deps };
 }
 

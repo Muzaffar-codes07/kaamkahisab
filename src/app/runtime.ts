@@ -1,9 +1,9 @@
 // Lane A app runtime: carries out the workflow's effects with the real lanes (or test
 // stand-ins) and feeds their results back as events. Plain TypeScript, no React.
 import type {
-  ApplyOptions, ApplyResult, ExternalStorageChange, FrozenChange, ListBatchesResult, LookupResult,
+  ApplyOptions, ApplyResult, BatchId, DraftFields, ExternalStorageChange, FrozenChange, ListBatchesResult, LookupResult,
   ParseContext, ParseResult, Reply, ReplyId, ReplyValues, SaveSimulation, SpeechAdapter, Unsubscribe,
-  WorkflowEffect, WorkflowEvent,
+  SpeechCapabilities, SpeechEvent, WorkflowEffect, WorkflowEvent,
 } from "../contract";
 import { createWorkflow, defaultDeps, transition, type ControllerModel, type WorkflowDeps } from "../workflow";
 
@@ -43,6 +43,9 @@ export interface AppView {
   readonly simulation: SaveSimulation;
   readonly listening: boolean;
   readonly speaking: boolean;
+  readonly capabilities: SpeechCapabilities;
+  readonly voiceURI: string | null;
+  readonly reducedFunction: boolean;
   /** Set when a step failed for a reason other than an unbuilt lane. */
   readonly lastError: string | null;
 }
@@ -51,9 +54,26 @@ export interface AppRuntime {
   readonly view: () => AppView;
   readonly subscribe: (listener: (view: AppView) => void) => Unsubscribe;
   readonly dispatch: (event: WorkflowEvent) => void;
+  readonly handleSpeechEvent: (event: SpeechEvent) => void;
+  readonly actions: AppActions;
   /** Resolves when queued speech and its follow-up events have settled (tests, shutdown). */
   readonly idle: () => Promise<void>;
   readonly dispose: () => void;
+}
+
+/** Every command is an explicit user action; none is an automatic confirmation. */
+export interface AppActions {
+  readonly pressTalk: () => void;
+  readonly releaseTalk: () => void;
+  readonly selectBatch: (id: BatchId) => void;
+  readonly typedFields: (fields: DraftFields) => void;
+  readonly setSimulation: (simulation: SaveSimulation) => void;
+  readonly confirm: () => void;
+  readonly cancel: () => void;
+  readonly replay: () => void;
+  readonly queryBalance: () => void;
+  readonly explain: () => void;
+  readonly retry: () => void;
 }
 
 class NotReady extends Error {
@@ -63,12 +83,15 @@ class NotReady extends Error {
 }
 
 /** Calls a lane function, turning its "not implemented" placeholder into a tagged NotReady. */
-function guard<A extends unknown[], R>(lane: Lane, fn: (...args: A) => R): (...args: A) => R {
+function guard<A extends unknown[], R>(lane: Lane, fn: (...args: A) => R, report?: (cause: unknown) => void): (...args: A) => R {
   return (...args: A) => {
     try {
       return fn(...args);
     } catch (cause) {
-      if (cause instanceof Error && cause.message === "not implemented") throw new NotReady(lane);
+      if (cause instanceof Error && cause.message === "not implemented") {
+        const tagged = new NotReady(lane); report?.(tagged); throw tagged;
+      }
+      report?.(cause);
       throw cause;
     }
   };
@@ -84,10 +107,10 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   const base = ports.workflowDeps ?? defaultDeps;
   const deps: WorkflowDeps = {
     ...base,
-    calculate: guard("money", base.calculate),
-    explain: guard("money", base.explain),
-    readBatch: guard("store", base.readBatch),
-    listBatches: guard("store", base.listBatches),
+    calculate: guard("money", base.calculate, fail),
+    explain: guard("money", base.explain, fail),
+    readBatch: guard("store", base.readBatch, fail),
+    listBatches: guard("store", base.listBatches, fail),
   };
   const parse = guard("parser", ports.parse);
   const formatReply = guard("speech-text", ports.formatReply);
@@ -95,6 +118,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let view: AppView = {
     model: createWorkflow(), batches: null, captions: [], interim: "", lastFinal: "", notReady: [],
     simulation: "none", listening: false, speaking: false, lastError: null,
+    capabilities: { recognition: false, synthesis: false, hindiVoices: [] }, voiceURI: null, reducedFunction: false,
   };
   const listeners = new Set<(view: AppView) => void>();
   const queue: WorkflowEvent[] = [];
@@ -104,8 +128,13 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let speechChain: Promise<void> = Promise.resolve();
   /** Each turn that replaces the captions gets a new number; older turns' speech is dropped. */
   let turn = 0;
+  let activeSession: string | null = null;
+  let recognitionSequence = 0;
+  const consumedFinals = new Set<string>();
+  let unsubscribeStore: Unsubscribe | undefined;
 
   function update(patch: Partial<AppView>): void {
+    if (disposed) return;
     view = { ...view, ...patch };
     for (const listener of listeners) listener(view);
   }
@@ -156,7 +185,10 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         }
       }
     }
-    update({ model: result.model, ...(newTurn ? { captions: [] } : {}) });
+    update({
+      model: result.model, ...(newTurn ? { captions: [] } : {}),
+      ...(event.type === "readback_completed" && result.model.state === "AWAITING_CONFIRM" ? { reducedFunction: event.reducedFunction } : {}),
+    });
     for (const effect of result.effects) run(effect);
   }
 
@@ -179,10 +211,30 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       case "reply":
         say(effect.reply, effect.draftRevision);
         return;
-      case "apply":
-      case "lookup":
-      case "reload_records":
-        return; // S2: store effects.
+      case "apply": {
+        try {
+          const result = guard("store", ports.store.apply)(effect.change, { simulate: view.simulation });
+          dispatch({ type: "apply_result", opId: effect.change.opId, result });
+          if (result.status === "VERIFIED") refreshBatches();
+        } catch (cause) {
+          fail(cause);
+          // A thrown write may already have committed. Never label it a pre-write failure.
+          if (!(cause instanceof NotReady)) dispatch({ type: "apply_result", opId: effect.change.opId, result: { status: "UNVERIFIED", reason: String(cause) } });
+        }
+        return;
+      }
+      case "lookup": {
+        try {
+          const result = guard("store", ports.store.lookup)(effect.change);
+          dispatch({ type: "lookup_result", opId: effect.change.opId, result });
+          if (result.status === "FOUND") refreshBatches();
+        } catch (cause) {
+          fail(cause);
+          if (!(cause instanceof NotReady)) dispatch({ type: "lookup_result", opId: effect.change.opId, result: { status: "UNREADABLE", reason: String(cause) } });
+        }
+        return;
+      }
+      case "reload_records": refreshBatches(); return;
     }
   }
 
@@ -225,7 +277,9 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   async function speak(text: string): Promise<boolean> {
     let voiceURI: string | undefined;
     try {
-      voiceURI = ports.speech.capabilities().hindiVoices[0]?.voiceURI;
+      const caps = ports.speech.capabilities();
+      setCapabilities(caps);
+      voiceURI = view.voiceURI ?? undefined;
     } catch {
       voiceURI = undefined;
     }
@@ -242,6 +296,97 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     }
   }
 
+  function refreshBatches(): void {
+    try { update({ batches: guard("store", ports.store.listBatches)() }); }
+    catch (cause) {
+      fail(cause);
+      update({ batches: { status: "UNREADABLE", reason: cause instanceof NotReady ? "Store not ready" : "Storage could not be read" } });
+    }
+  }
+  function setCapabilities(capabilities: SpeechCapabilities): void {
+    const voiceURI = capabilities.hindiVoices.some(v => v.voiceURI === view.voiceURI)
+      ? view.voiceURI : capabilities.hindiVoices[0]?.voiceURI ?? null;
+    update({ capabilities, voiceURI });
+  }
+
+  /** main creates the adapter with this receiver; initial capabilities are also
+   * sampled here because its first callback may precede runtime construction.
+   */
+  function handleSpeechEvent(event: SpeechEvent): void {
+    if (disposed) return;
+    switch (event.type) {
+      case "capabilities": setCapabilities(event.capabilities); return;
+      case "interim":
+        if (event.sessionId === activeSession && !view.speaking) update({ interim: event.text });
+        return;
+      case "final": {
+        const t = event.transcript, key = `${t.sessionId}#${t.segmentId}`;
+        if (t.sessionId !== activeSession || consumedFinals.has(key)) return;
+        consumedFinals.add(key);
+        if (view.speaking) return; // output can never become input, including a late final
+        update({ lastFinal: t.text, interim: "" });
+        dispatch({ type: "final_transcript", transcript: t });
+        return;
+      }
+      case "ended":
+        if (event.sessionId === activeSession) { activeSession = null; update({ listening: false, interim: "" }); }
+        return;
+      case "error":
+        update({ lastError: event.message });
+        // The adapter both emits an error and rejects speak on TTS failure. Its
+        // promise drives reduced mode; forwarding this echo would revoke readback.
+        if (!view.speaking) {
+          update({ listening: false });
+          dispatch({ type: "speech_error", message: event.message });
+        }
+        return;
+    }
+  }
+
+  function blocked(): boolean {
+    return view.speaking || view.model.state === "READBACK" || view.model.state === "SAVING" || view.model.state === "UNVERIFIED" || view.model.suspended;
+  }
+  function pressTalk(): void {
+    if (disposed || activeSession || blocked()) return;
+    if (!view.capabilities.recognition) { handleSpeechEvent({ type: "error", message: "Speech recognition unavailable" }); return; }
+    const purpose = view.model.state === "AWAITING_CONFIRM" ? "confirm" : view.model.requestedField ? "clarify" : view.model.draft ? "amend" : "create";
+    dispatch({ type: "listen", purpose });
+    if (disposed || blocked()) return; // listen may trigger a fresh readback/reload
+    const sessionId = `app-speech-${++recognitionSequence}`;
+    activeSession = sessionId;
+    update({ listening: true, interim: "", lastFinal: "" });
+    try { ports.speech.start(sessionId); }
+    catch (cause) { activeSession = null; handleSpeechEvent({ type: "error", message: String(cause) }); }
+  }
+  function command(result: ParseResult): void { dispatch({ type: "parsed", result }); }
+  const actions: AppActions = {
+    pressTalk,
+    releaseTalk: () => { if (!disposed) stopMic(); },
+    selectBatch: batchId => dispatch({ type: "select_batch", batchId }),
+    typedFields: fields => dispatch({ type: "typed_fields", fields }),
+    setSimulation: simulation => {
+      if (!disposed && !view.model.pendingOperation && ["none", "fail_before_write", "ack_lost_after_write"].includes(simulation)) update({ simulation });
+    },
+    confirm: () => command({ kind: "confirm" }), cancel: () => command({ kind: "cancel" }),
+    replay: () => command({ kind: "replay" }), queryBalance: () => command({ kind: "query", target: null }),
+    explain: () => command({ kind: "explain", target: null }),
+    retry: () => {
+      if (view.model.state === "UNVERIFIED" || view.model.state === "SAVE_FAILED" || view.model.suspended) {
+        dispatch({ type: "listen", purpose: view.model.draft ? "confirm" : "query" });
+      }
+    },
+  };
+
+  try { setCapabilities(ports.speech.capabilities()); } catch (cause) { fail(cause); }
+  refreshBatches();
+  try {
+    unsubscribeStore = guard("store", ports.store.subscribeToExternalChanges)(change => {
+      if (disposed) return;
+      dispatch({ type: "storage_changed", change });
+      refreshBatches();
+    });
+  } catch (cause) { fail(cause); }
+
   return {
     view: () => view,
     subscribe(listener) {
@@ -249,6 +394,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       return () => listeners.delete(listener);
     },
     dispatch,
+    handleSpeechEvent,
+    actions,
     idle: async () => {
       // Speech can queue more speech (a reply after readback_completed); wait until it is quiet.
       let seen: Promise<void> | null = null;
@@ -262,12 +409,11 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       disposed = true;
       queue.length = 0;
       listeners.clear();
-      try {
-        ports.speech.cancelSpeech();
-        ports.speech.stop();
-      } catch {
-        // Shutting down: nothing left to report to.
+      activeSession = null;
+      for (const cleanup of [unsubscribeStore, ports.speech.cancelSpeech, ports.speech.stop, ports.speech.dispose]) {
+        try { cleanup?.(); } catch { /* Shutting down: attempt every cleanup independently. */ }
       }
+      consumedFinals.clear();
     },
   };
 }

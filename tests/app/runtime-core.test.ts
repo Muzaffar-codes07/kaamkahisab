@@ -50,12 +50,13 @@ describe("app runtime: parse and reply", () => {
   });
 
   it("explicit consent: a spoken 'haan' after the read-back leads to one save request", async () => {
-    const { runtime } = makeRuntime();
+    const { runtime, deps } = makeRuntime();
     runtime.dispatch(heard(SENTENCE));
     await runtime.idle();
     runtime.dispatch(heard("haan", 1));
-    expect(runtime.view().model.state).toBe("SAVING");
-    expect(runtime.view().model.pendingOperation?.kind).toBe("create");
+    expect(runtime.view().model.state).toBe("SAVED");
+    expect(runtime.view().model.pendingOperation).toBeNull();
+    expect(deps.store.writes).toBe(1);
   });
 
   it("replies are spoken one after another, in order", async () => {
