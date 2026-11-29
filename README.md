@@ -9,7 +9,15 @@ A worker-held spoken wage card. A home-based garment worker says, in Hindi, how 
 1. She holds the talk button and says the batch, for example "Bees piece diye, chhe rupaye har piece, chaalis rupaye mile".
 2. The app reads the figures and the balance back in Hindi: "आपने बताया: बीस पीस, छह रुपये हर पीस, चालीस रुपये मिले। आपके हिसाब से अस्सी रुपये बाकी। सही है?"
 3. She corrects any figure by voice, or says "haan, sahi hai". Nothing is saved before that.
-4. Later she can pick a saved batch and ask for the remaining balance, add a payment, or say "hisaab samjhao" to hear the calculation step by step.
+4. Later she can pick a saved batch and ask for the remaining balance, add a payment, or say "hisaab samjhao" to hear the calculation step by step. Right after a save, that batch is already selected.
+
+Around that core flow:
+
+- **What she is owed, at a glance:** every batch shows its "₹ बाकी", newest first, and a **कुल बाकी** card on top adds up what is still owed across all batches.
+- **Proof she can send:** a selected batch has a written statement (pieces × rate, received, remaining) with **WhatsApp पर भेजें** and **कॉपी करें**.
+- **Backup she controls:** **हिसाब का बैकअप** saves every batch, with its history, to one file, and restores it on a new phone. Restore re-checks every record and never overwrites a different batch.
+- **On her home screen, even offline:** the app can be installed like an app (Chrome's "Add to Home screen" / "Install app") and opens without a network, showing her saved hisaab; the keypad works offline.
+- **Hear and feel when it listens:** a short tone and vibration when the mic opens, and a tone when it closes.
 
 If a figure is missing or unclear, the app asks for that one figure and keeps the others. A typed keypad does the same job when speech isn't available; typed figures also need her read-back confirmation.
 
@@ -45,14 +53,16 @@ On Windows, run tests through `npm test`. It starts vitest with an upper-case dr
 
 ## Live link (optional)
 
-GitHub Pages is not enabled for this repository yet, so there is no live link. A repository admin must set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. After that, run **Actions → Deploy to GitHub Pages → Run workflow** on `main`; the workflow is manual-only and publishes to <https://muzaffar-codes07.github.io/kaamkahisab/>. The speech test page will be at `/speech-test.html` on that site.
+GitHub Pages is not enabled for this repository yet, so there is no live link. A repository admin must set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. After that, run **Actions → Deploy to GitHub Pages → Run workflow** on `main`; the workflow is manual-only and publishes to <https://muzaffar-codes07.github.io/kaamkahisab/>. The speech test page will be at `/kaamkahisab/speech-test.html` on that site. The live link is HTTPS, so on a phone the microphone works and the app can be installed from there.
 
 ## Speech and privacy
 
 - **Hearing:** the app uses the browser's own speech recognition, set to Hindi (`hi-IN`). Use Chrome: Brave turns the speech service off, so the talk button does nothing there. Chrome only allows the microphone on `localhost` or HTTPS.
 - **Speaking:** replies are written in Devanagari and spoken with the browser's Hindi voice. If a reply can't be spoken, it stays on screen as a caption and she confirms from that.
 - **Where speech is processed:** the browser may send her audio to its speech service, and spoken replies may use a network voice. So spoken figures can leave the device, even though saved records don't.
-- **Saved records:** they stay in this browser's `localStorage`, one JSON value per batch. There is no account, no backup and no encryption, and anyone holding the unlocked phone can see them. Clearing the browser's data deletes them.
+- **Saved records:** they stay in this browser's `localStorage`, one JSON value per batch. There is no account, no server and no encryption, and anyone holding the unlocked phone can see them. Clearing the browser's data deletes them, unless she has made a backup file.
+- **Sharing and backup:** nothing leaves the phone unless she chooses to. "WhatsApp पर भेजें" opens her phone's share sheet, or WhatsApp, with the statement text; the backup is a file she keeps.
+- **Offline:** the installed app and her records open without a network, but speech recognition is the browser's online service, so offline she uses the keypad.
 - **What is not used:** no language model decides values, totals, confirmation or success. Every calculation is plain code on whole paise.
 
 ## How the code is split
@@ -82,10 +92,13 @@ The parts talk only through the types in [`src/contract.ts`](src/contract.ts). E
 
 If the page is blank after pulling new packages, restart the dev server with `npm run dev -- --force`.
 
+To show the save-outcome simulations (a save that fails before writing, or a lost acknowledgement), open the app with `?demo` at the end of the address. They are hidden from workers otherwise.
+
 [`docs/test-sentences.md`](docs/test-sentences.md) lists 12 sentences to speak into a real microphone, four per person, each tied to an acceptance case. Every attempt is logged in [`docs/test-log.md`](docs/test-log.md). Typed or injected transcripts don't count as voice runs.
 
 ## Known limits
 
 - **Choosing a batch by voice:** when the app asks "which batch?", saying only the number isn't understood yet. Tap the batch in the list instead.
 - **Per-dozen or per-hundred rates:** these aren't converted. The app says so and asks for the rate per piece.
-- **One phone, one browser:** records live only in the browser that saved them. There is no sync or backup.
+- **No automatic sync:** records live in the browser that saved them. Moving them is a backup file she makes and restores; a batch on the new phone with the same number as one in the file is kept, and the file's copy is skipped.
+- **Speech needs a network:** Chrome's recognition is an online service. Offline, the app opens and the keypad works.
