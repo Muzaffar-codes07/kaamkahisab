@@ -293,6 +293,11 @@ function onConfirm(m: ControllerModel, deps: WorkflowDeps): ControllerTransition
 }
 
 function onReplay(m: ControllerModel, deps: WorkflowDeps): ControllerTransition {
+  // A voice error revokes consent without changing values. Replay is an explicit
+  // recovery action: validate and read them again under a new completion revision.
+  if (m.state === "DRAFT" && m.requestedField === null && m.draft) {
+    return checkDraft(bump(m, m.draft), deps);
+  }
   if ((m.state === "AWAITING_CONFIRM" || m.state === "READBACK") && m.draft) {
     const result = deps.calculate(withDefaults(m.draft.values));
     // Same values, fresh revision: a completion event from the earlier read-back is now stale.

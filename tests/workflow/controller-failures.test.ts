@@ -222,4 +222,16 @@ describe("workflow: conflict and external storage changes require fresh consent"
     expect(h.model.draft).toBe(draft); expect(h.model).toMatchObject({ state: "DRAFT", confirmationRevision: null });
     expect(h.model.lastReply?.replyId).toBe("voice_unavailable"); expect(h.all("apply")).toHaveLength(0);
   });
+  it.each(["create", "amend"])("speech-error recovery: %s replay reads unchanged values afresh before any consent", kind => {
+    const h = kind === "amend" ? payment().h : new Harness();
+    if (kind === "create") h.send({ type: "parsed", result: { kind: "draft", intent: "create", fields: P01, target: null } });
+    complete(h); const oldRevision = h.model.draftRevision; const originalDraft = h.model.draft;
+    h.send({ type: "speech_error", message: "microphone denied" }, { type: "parsed", result: { kind: "replay" } });
+    expect(h.model).toMatchObject({ state: "READBACK", confirmationRevision: null });
+    expect(h.model.draft).toBe(originalDraft); expect(h.model.draftRevision).toBeGreaterThan(oldRevision);
+    expect(h.model.lastReply?.replyId).toBe("readback");
+    h.send({ type: "readback_completed", draftRevision: oldRevision, reducedFunction: false }, confirm);
+    expect(h.all("apply")).toHaveLength(0);
+    complete(h); h.send(confirm); expect(h.all("apply")).toHaveLength(1);
+  });
 });
