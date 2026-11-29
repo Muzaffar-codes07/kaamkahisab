@@ -136,6 +136,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let activeSession: string | null = null;
   /** Whether the active listening session delivered any final text. */
   let sessionHeard = false;
+  /** Final segments heard in the current turn, parsed together once the turn ends (TRD §3). */
+  let sessionFinals = new Map<number, string>();
   let recognitionSequence = 0;
   const consumedFinals = new Set<string>();
   let unsubscribeStore: Unsubscribe | undefined;
@@ -319,6 +321,10 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   /** main creates the adapter with this receiver; initial capabilities are also
    * sampled here because its first callback may precede runtime construction.
    */
+  function heardSoFar(): string {
+    return [...sessionFinals.entries()].sort(([a], [b]) => a - b).map(([, text]) => text.trim()).filter(Boolean).join(" ");
+  }
+
   function handleSpeechEvent(event: SpeechEvent): void {
     if (disposed) return;
     switch (event.type) {
@@ -332,14 +338,20 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         consumedFinals.add(key);
         sessionHeard = true;
         if (view.speaking) return; // output can never become input, including a late final
-        update({ lastFinal: t.text, interim: "" });
-        dispatch({ type: "final_transcript", transcript: t });
+        // Collect, don't parse yet: the recogniser splits a sentence at short pauses, and parsing
+        // half of it would answer her mid-sentence and switch the mic off (TRD §3: parse on turn end).
+        sessionFinals.set(t.segmentId, t.text);
+        update({ lastFinal: heardSoFar(), interim: "" });
         return;
       }
       case "ended":
         if (event.sessionId === activeSession) {
+          const text = heardSoFar();
           activeSession = null;
+          sessionFinals = new Map();
           update({ listening: false, interim: "", heardNothing: !sessionHeard && !view.speaking });
+          // The whole turn is parsed once, as one transcript.
+          if (text && !view.speaking) dispatch({ type: "final_transcript", transcript: { sessionId: event.sessionId, segmentId: 0, text } });
         }
         return;
       case "error":
@@ -347,6 +359,9 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         // The adapter both emits an error and rejects speak on TTS failure. Its
         // promise drives reduced mode; forwarding this echo would revoke readback.
         if (!view.speaking) {
+          // The turn failed: drop what it heard so far, so the "ended" that follows the error
+          // doesn't parse half a sentence after the app has said voice is unavailable.
+          sessionFinals = new Map();
           update({ listening: false });
           dispatch({ type: "speech_error", message: event.message });
         }
@@ -366,6 +381,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     const sessionId = `app-speech-${++recognitionSequence}`;
     activeSession = sessionId;
     sessionHeard = false;
+    sessionFinals = new Map();
     update({ listening: true, interim: "", lastFinal: "", heardNothing: false });
     try { ports.speech.start(sessionId); }
     catch (cause) { activeSession = null; handleSpeechEvent({ type: "error", message: String(cause) }); }

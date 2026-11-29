@@ -145,14 +145,41 @@ describe("app wiring: recognition, playback, actions and lifecycle", () => {
     const speech = new FakeSpeech(); speech.outcome = "hold";
     const { runtime } = makeRuntime({ speech }); runtime.actions.pressTalk();
     const session = speech.calls.find(c => c.startsWith("start:"))!.slice(6);
-    speech.onEvent(final(session, 0, SENTENCE)); await Promise.resolve();
+    speech.onEvent(final(session, 0, SENTENCE)); speech.onEvent(final(session, 0, SENTENCE)); // duplicate segment
+    runtime.actions.releaseTalk(); speech.onEvent({ type: "ended", sessionId: session }); await Promise.resolve();
+    expect(runtime.view().lastFinal).toBe(SENTENCE); // the duplicate was not appended
     const revision = runtime.view().model.draftRevision;
-    speech.onEvent(final(session, 0, SENTENCE)); speech.onEvent(final(session, 1, "haan"));
+    speech.onEvent(final(session, 1, "haan")); // late: the turn has already ended
     speech.finish(); await runtime.idle();
     speech.onEvent(final(session, 1, "haan"));
     speech.onEvent(final("old-session", 0, SENTENCE));
     expect(runtime.view().model.draftRevision).toBe(revision); expect(runtime.view().model.pendingOperation).toBeNull();
     expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+  });
+  it("a pause mid-sentence doesn't parse half of it: finals are collected and parsed once at turn end", async () => {
+    const { runtime, speech } = makeRuntime(); runtime.actions.pressTalk();
+    const session = speech.calls.find(c => c.startsWith("start:"))!.slice(6);
+    speech.onEvent(final(session, 0, "bees piece diye"));
+    await runtime.idle();
+    // Still held: nothing parsed, nothing said, the mic stays on.
+    expect(runtime.view().model.draft).toBeNull(); expect(runtime.view().captions).toHaveLength(0);
+    expect(runtime.view().listening).toBe(true); expect(runtime.view().lastFinal).toBe("bees piece diye");
+    speech.onEvent(final(session, 1, "chhe rupaye chaalis mile"));
+    expect(runtime.view().lastFinal).toBe(SENTENCE); // joined in segment order
+    runtime.actions.releaseTalk(); speech.onEvent({ type: "ended", sessionId: session }); await runtime.idle();
+    expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+    expect(runtime.view().model.draft?.values).toMatchObject({ pieces: 20, ratePaise: 600, receivedPaise: 4000 });
+  });
+  it("a recognition error mid-turn drops the half-heard words: nothing is parsed after 'voice unavailable'", async () => {
+    const { runtime, speech } = makeRuntime(); runtime.actions.pressTalk();
+    const session = speech.calls.find(c => c.startsWith("start:"))!.slice(6);
+    speech.onEvent(final(session, 0, "bees piece diye"));
+    // The adapter emits the error, then ends the session.
+    speech.onEvent({ type: "error", message: "Recognition: network" });
+    speech.onEvent({ type: "ended", sessionId: session }); await runtime.idle();
+    expect(runtime.view().captions.map(c => c.replyId)).toEqual(["voice_unavailable"]);
+    expect(runtime.view().model.draft).toBeNull();
+    expect(runtime.view().listening).toBe(false);
   });
   it("synthesis emits error AND rejects speak: real captions survive and reduced confirmation opens", async () => {
     const speech = new FakeSpeech(); speech.outcome = "reject";
