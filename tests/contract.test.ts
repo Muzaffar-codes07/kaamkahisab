@@ -7,6 +7,7 @@ import { calculate, explain } from "../src/money";
 import { apply, lookup, readBatch, listBatches, subscribeToExternalChanges } from "../src/store";
 import { createWorkflow, transition } from "../src/workflow";
 import { createSpeechAdapter } from "../src/speech";
+import { withMemoryStorage } from "./money-store/memory-storage";
 
 const batch: Batch = {
   ...WORKED_EXAMPLE.draft, id: "3", createdAt: "2026-11-29T00:00:00Z",
@@ -36,13 +37,10 @@ describe("contract", () => {
   const placeholders: readonly [string, () => unknown][] = [
     ["parser.parse", () => parse("bees piece diye", context)],
     ["speech-text.formatReply", () => formatReply("readback", WORKED_EXAMPLE.draft)],
-    ["money.calculate", () => calculate(WORKED_EXAMPLE.draft)],
     ["money.explain", () => explain(batch)],
-    ["store.apply", () => apply(change)],
     ["store.apply fail-before-write simulation", () => apply(change, { simulate: "fail_before_write" })],
     ["store.apply lost-acknowledgement simulation", () => apply(change, { simulate: "ack_lost_after_write" })],
     ["store.lookup", () => lookup(change)],
-    ["store.readBatch", () => readBatch("3")],
     ["store.listBatches", () => listBatches()],
     ["store.subscribeToExternalChanges", () => subscribeToExternalChanges(() => {})],
   ];
@@ -67,5 +65,34 @@ describe("contract", () => {
     expect(typeof adapter.speak).toBe("function");
     expect(typeof adapter.cancelSpeech).toBe("function");
     adapter.dispose();
+  });
+
+  it("money.calculate returns validated whole-paise totals", () => {
+    expect(calculate(WORKED_EXAMPLE.draft)).toEqual({
+      status: "VALID", values: WORKED_EXAMPLE.draft, totals: WORKED_EXAMPLE.totals,
+    });
+  });
+
+  const create: FrozenChange = {
+    kind: "create", batchId: "3", opId: "create-3", expectedRevision: null,
+    payload: { ...WORKED_EXAMPLE.draft, createdAt: "2026-11-29T00:00:00Z" },
+  };
+
+  it("store.apply saves and verifies a new batch", () => {
+    withMemoryStorage(({ storage }) => {
+      expect(apply(create)).toMatchObject({
+        status: "VERIFIED", batch: { id: "3", revision: 1, receivedPaise: 4000 },
+      });
+      expect(storage.setItem).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("store.readBatch reads a saved batch by ID", () => {
+    withMemoryStorage(() => {
+      const saved = apply(create);
+      if (saved.status !== "VERIFIED") throw new Error("Expected a verified batch");
+      expect(readBatch("3")).toEqual({ status: "FOUND", batch: saved.batch });
+      expect(readBatch("4")).toEqual({ status: "ABSENT" });
+    });
   });
 });
