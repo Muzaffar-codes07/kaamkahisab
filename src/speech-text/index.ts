@@ -20,7 +20,7 @@ export function rupees(paise: number): string {
   const r = Math.floor(paise / 100);
   const p = paise % 100;
   if (p === 0) return r === 1 ? "एक रुपया" : `${hindiNumber(r)} रुपये`;
-  if (r === 0) return `${hindiNumber(p)} पैसे`;
+  if (r === 0) return p === 1 ? "एक पैसा" : `${hindiNumber(p)} पैसे`;
   if (p === 50 && r === 1) return "डेढ़ रुपये";
   if (p === 50 && r === 2) return "ढाई रुपये";
   if (p === 50 && r < 100) return `साढ़े ${hindiNumber(r)} रुपये`;
@@ -46,7 +46,10 @@ function batchName(values: ReplyValues): string {
 }
 
 function receivedClause(paise: number): string {
-  return paise === 0 ? "कुछ नहीं मिला" : `${rupees(paise)} मिले`;
+  if (paise === 0) return "कुछ नहीं मिला";
+  const amount = rupees(paise);
+  // "एक रुपया मिला", "सवा रुपया मिला", "एक पैसा मिला"; plural amounts take "मिले".
+  return /(रुपया|पैसा)$/.test(amount) ? `${amount} मिला` : `${amount} मिले`;
 }
 
 function remainingSentence(values: ReplyValues, lead: string): string {
@@ -122,28 +125,28 @@ const WHAT_TO_CHANGE = "क्या बदलना है: पीस, रे�
 const FIELD_QUESTIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   pieces: {
     missing: "कितने पीस दिए?",
-    ambiguous: "दो अलग गिनती सुनाई दीं। कितने पीस दिए, एक संख्या बोलिए।",
+    ambiguous: "पीस की गिनती साफ़ नहीं सुनाई दी। कितने पीस दिए, एक संख्या बोलिए।",
     invalid: "पीस पूरे होने चाहिए। कितने पीस दिए, फिर से बोलिए।",
   },
   ratePaise: {
     missing: "हर पीस कितने रुपये का है?", // agreed (PRD US2)
-    ambiguous: "दो अलग रेट सुनाई दिए। हर पीस का एक रेट बोलिए।",
+    ambiguous: "रेट साफ़ नहीं सुनाई दिया। हर पीस का एक रेट बोलिए।",
     invalid: "यह रेट सही नहीं लगा। हर पीस का रेट रुपये और पैसे में फिर से बोलिए।",
   },
   receivedPaise: {
     missing: "कुछ पैसे मिले? नहीं तो 'कुछ नहीं' बोलिए।", // agreed (PRD US2)
-    ambiguous: "दो अलग रकम सुनाई दीं। कितने रुपये मिले, एक रकम बोलिए।",
+    ambiguous: "मिली रकम साफ़ नहीं सुनाई दी। कितने रुपये मिले, एक रकम बोलिए।",
     invalid: "मिली रकम सही नहीं लगी। फिर से बोलिए, कितने रुपये मिले।",
   },
   rejectedCount: {
     missing: "कितने पीस रिजेक्ट हुए?",
-    ambiguous: "दो अलग गिनती सुनाई दीं। कितने पीस रिजेक्ट हुए, एक संख्या बोलिए।",
-    invalid: "रिजेक्ट पीस पूरे और कुल पीस से कम होने चाहिए। फिर से बोलिए।",
+    ambiguous: "रिजेक्ट पीस की गिनती साफ़ नहीं सुनाई दी। एक संख्या बोलिए।",
+    invalid: "रिजेक्ट पीस पूरे होने चाहिए और कुल पीस से ज़्यादा नहीं। फिर से बोलिए।",
   },
   batch: {
-    missing: "कौन सा बैच? बैच का नंबर बोलिए या चुनिए।",
-    ambiguous: "यह नंबर एक से ज़्यादा बैच से मिलता है। बैच चुनिए।",
-    invalid: "इस नंबर का कोई बैच नहीं मिला। बैच चुनिए।",
+    missing: "कौन सा बैच? स्क्रीन पर बैच चुनिए, या पूरी बात बैच नंबर के साथ फिर से बोलिए।",
+    ambiguous: "यह नंबर एक से ज़्यादा बैच से मिलता है। स्क्रीन पर बैच चुनिए।",
+    invalid: "इस नंबर का कोई बैच नहीं मिला। स्क्रीन पर बैच चुनिए, या सही नंबर के साथ फिर से बोलिए।",
   },
   correction_field: { missing: WHAT_TO_CHANGE, ambiguous: WHAT_TO_CHANGE, invalid: WHAT_TO_CHANGE },
 };
@@ -151,8 +154,9 @@ const FIELD_QUESTIONS: Readonly<Record<string, Readonly<Record<string, string>>>
 function clarify(values: ReplyValues): string {
   const field = typeof values.field === "string" ? values.field : "";
   const reason = typeof values.reason === "string" ? values.reason : "missing";
-  const byReason = FIELD_QUESTIONS[field];
-  return byReason?.[reason] ?? byReason?.missing ?? "माफ़ कीजिए, एक बात फिर से बोलिए।";
+  const byReason = Object.hasOwn(FIELD_QUESTIONS, field) ? FIELD_QUESTIONS[field] : undefined;
+  const text = byReason && Object.hasOwn(byReason, reason) ? byReason[reason] : byReason?.missing;
+  return text ?? "माफ़ कीजिए, एक बात फिर से बोलिए।";
 }
 
 const BASIS: Readonly<Record<string, string>> = {
@@ -193,7 +197,7 @@ export function formatReply(replyId: ReplyId, values: ReplyValues): string {
     case "clarify_field":
       return clarify(v);
     case "unsupported_rate_basis":
-      return BASIS[typeof v.basis === "string" ? v.basis : "unknown"] ?? BASIS.unknown!;
+      return typeof v.basis === "string" && Object.hasOwn(BASIS, v.basis) ? BASIS[v.basis]! : BASIS.unknown!;
     case "incoming_or_handed_over":
       return "ये पीस आपने वापस दिए, या आपको मिले?"; // agreed (Round 1 prompt)
     case "incoming_not_supported":
