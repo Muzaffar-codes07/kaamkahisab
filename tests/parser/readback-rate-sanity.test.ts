@@ -24,7 +24,7 @@ it.each(["660", "660 रुपए"])("warns on %s as a ₹660 rate, then saves i
     expect(effect.reply.replyId).toBe("readback");
     const spoken = formatReply(effect.reply.replyId, effect.reply.values);
     expect(spoken).toContain("हर पीस का रेट सौ रुपये से ज़्यादा है");
-    expect(spoken).toContain("क्या आपने यही कहा?");
+    expect(spoken).toContain("सही है?");
 
     const completed = transition(readback.model, {
       type: "readback_completed", draftRevision: readback.model.draftRevision, reducedFunction: false,

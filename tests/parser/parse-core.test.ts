@@ -101,6 +101,11 @@ describe("independent parser core", () => {
   it.each(["haan", "sahi hai", "हाँ", "सही है"])("recognises explicit confirmation: %s", text => {
     expect(parse(text, { ...fresh, state: "AWAITING_CONFIRM", draft: full })).toEqual({ kind: "confirm" });
   });
+  it.each(["nahi", "नहीं", "galat hai", "गलत है"])("asks what to correct after a negative read-back response: %s", text => {
+    expect(parse(text, { ...fresh, state: "AWAITING_CONFIRM", draft: full })).toEqual({
+      kind: "clarify", field: "correction_field", reason: "ambiguous", fields: full,
+    });
+  });
   it.each(["haan nahi", "हाँ नहीं", "sahi nahi hai", "nahi", "not haan", "haan 7 rupaye"])("does not confirm a negated or mixed statement: %s", text => {
     expect(parse(text, { ...fresh, state: "AWAITING_CONFIRM", draft: full }).kind).not.toBe("confirm");
   });

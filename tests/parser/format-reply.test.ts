@@ -45,7 +45,7 @@ describe("independent Hindi reply contract", () => {
     spoken(text);
     expect(text).toContain("छह सौ साठ रुपये हर पीस");
     expect(text).toContain("हर पीस का रेट सौ रुपये से ज़्यादा है");
-    expect(text).toContain("क्या आपने यही कहा?");
+    expect(text).toContain("सही है?");
   });
 
   it("does not add the extra rate question at exactly ₹100 or to a payment read-back", () => {
@@ -61,7 +61,7 @@ describe("independent Hindi reply contract", () => {
   it("asks again when confirming a saved-batch rate above ₹100", () => {
     const text = formatReply("readback", { ...saved, kind: "correct_rate", ratePaise: 66_000, grossPaise: 1_320_000, remainingPaise: 1_316_000 });
     expect(text).toContain("नया रेट: छह सौ साठ रुपये हर पीस");
-    expect(text).toContain("क्या आपने यही कहा?");
+    expect(text).toContain("सही है?");
   });
 
   it("joins the three agreed explanation rows without calculating", () => {

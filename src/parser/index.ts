@@ -55,6 +55,12 @@ function command(tokens: readonly string[], tags: readonly (Tag | undefined)[], 
     return { kind: "not_understood" }; // "haan nahi", "sahi nahi hai": never a confirmation
   }
   if (any("REPEAT") || ((any("PHIR") || any("DOBARA")) && (any("SUNAO") || any("BOLO")) && !any("HISAAB"))) return { kind: "replay" };
+  const negativeFeedback = content.length > 0
+    && content.some((x) => x.t === "NAHI" || x.t === "GALAT")
+    && content.every((x) => x.t === "NAHI" || x.t === "GALAT" || x.t === "FILLER_OK");
+  if (ctx.state === "AWAITING_CONFIRM" && negativeFeedback) {
+    return clarify("correction_field", "ambiguous", ctx.draft);
+  }
   if (only("NAHI")) {
     // "Kuch paise mile?" is answered by "nahi" as nothing received; anywhere else it is unclear.
     return ctx.requestedField === "receivedPaise"

@@ -75,7 +75,7 @@ function rejectedNote(values: ReplyValues): string | null {
 function readbackConfirmation(values: ReplyValues): string {
   const rate = count(values, "ratePaise");
   return rateNeedsRecheck(rate)
-    ? "हर पीस का रेट सौ रुपये से ज़्यादा है। क्या आपने यही कहा?"
+    ? "हर पीस का रेट सौ रुपये से ज़्यादा है। सही है?"
     : "सही है?";
 }
 
