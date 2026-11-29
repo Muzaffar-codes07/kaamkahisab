@@ -8,6 +8,7 @@ import { apply, exportBackup, importBackup, listBatches, lookup, subscribeToExte
 import { App } from "./App";
 import { createAppRuntime, type AppRuntime } from "./runtime";
 import { releaseOnFocusLoss } from "./focus";
+import { createCues } from "./cues";
 import "./app.css";
 
 const rootElement = document.getElementById("root");
@@ -22,6 +23,7 @@ runtime = createAppRuntime({
   formatReply,
   store: { apply, lookup, listBatches, subscribeToExternalChanges, exportBackup, importBackup },
   speech,
+  cues: createCues(),
 });
 releaseOnFocusLoss(window, document, runtime.actions);
 
