@@ -67,6 +67,10 @@ export interface ControllerModel extends WorkflowModel {
   readonly pastSessions: readonly string[];
   readonly cancelRequested: boolean;
   readonly suspended: boolean;
+  /** No lookup snapshot can settle a write that has not returned yet. */
+  readonly applyInFlight: boolean;
+  readonly lookupInFlight: boolean;
+  readonly storageRefreshPending: boolean;
   /** The intent waiting for her to say or select which batch. */
   readonly awaitingBatch: TargetIntent | null;
 }
@@ -83,6 +87,7 @@ export function createWorkflow(): ControllerModel {
     confirmationRevision: null, pendingOperation: null, lastReply: null,
     listenPurpose: null, requestedField: null, heardSession: null, heardSegmentIds: [], pastSessions: [],
     cancelRequested: false, suspended: false, awaitingBatch: null,
+    applyInFlight: false, lookupInFlight: false, storageRefreshPending: false,
   };
 }
 
@@ -99,6 +104,9 @@ export function asControllerModel(model: WorkflowModel): ControllerModel {
     cancelRequested: m.cancelRequested ?? false,
     suspended: m.suspended ?? false,
     awaitingBatch: m.awaitingBatch ?? null,
+    applyInFlight: m.applyInFlight ?? model.state === "SAVING",
+    lookupInFlight: m.lookupInFlight ?? false,
+    storageRefreshPending: m.storageRefreshPending ?? false,
   };
 }
 
@@ -106,8 +114,27 @@ export function transition(
   model: WorkflowModel, event: WorkflowEvent, deps: WorkflowDeps = defaultDeps,
 ): ControllerTransition {
   const m = asControllerModel(model);
+  // Freeze every editing path while an operation is unresolved. Parsed events are
+  // internal results, not fresh consent while a write/lookup is outstanding.
+  if (inFlight(m) && !["apply_result", "lookup_result", "storage_changed", "final_transcript"].includes(event.type)) {
+    if (event.type === "parsed" && event.result.kind === "cancel") return onCancel(m);
+    return m.state === "UNVERIFIED" ? requestLookup(m) : { model: m, effects: [{ type: "stop_mic" }] };
+  }
+  if (m.suspended && !inFlight(m)) {
+    if (event.type === "listen") return reloadDraft(m, deps);
+    if (event.type === "select_batch") {
+      const target = m.draft?.target;
+      if (target?.kind === "selected" && target.batchId === event.batchId) return reloadDraft(m, deps);
+      // An explicit different selection abandons the old uncommitted amendment.
+      return onSelectBatch({ ...m, suspended: false }, event.batchId, deps);
+    }
+    if (event.type !== "storage_changed" && !(event.type === "parsed" && event.result.kind === "cancel")) {
+      return { model: m, effects: [{ type: "stop_mic" }] };
+    }
+  }
   switch (event.type) {
-    case "listen": return onListen(m, event.purpose);
+    case "listen":
+      return m.state === "SAVE_FAILED" && m.draft ? reloadDraft(m, deps) : onListen(m, event.purpose);
     case "final_transcript": return onFinalTranscript(m, event.transcript);
     case "parsed": return onParsed(m, event.result, deps);
     case "typed_fields":
@@ -115,10 +142,12 @@ export function transition(
     case "select_batch": return onSelectBatch(m, event.batchId, deps);
     case "readback_completed": return onReadbackCompleted(m, event.draftRevision, event.reducedFunction);
     case "apply_result": return onApplyResult(m, event, deps);
-    case "lookup_result":
-    case "storage_changed":
-    case "speech_error":
-      return stay(m); // S4: failures and storage changes.
+    case "lookup_result": return onLookupResult(m, event, deps);
+    case "storage_changed": return onStorageChanged(m, deps);
+    case "speech_error": {
+      const next = { ...m, state: m.draft ? "DRAFT" as const : "IDLE" as const, confirmationRevision: null };
+      return say(next, reply("voice_unavailable", {}));
+    }
   }
 }
 
@@ -143,7 +172,8 @@ function onFinalTranscript(m: ControllerModel, t: { sessionId: string; segmentId
         pastSessions: m.heardSession === null ? m.pastSessions : [...m.pastSessions, m.heardSession],
       };
   // Heard while the read-back is playing: consumed (never parsed later) and the mic stays off.
-  if (m.state === "READBACK") return { model: heard, effects: [{ type: "stop_mic" }] };
+  if (m.state === "UNVERIFIED") return requestLookup(heard);
+  if (m.state === "READBACK" || m.state === "SAVING" || m.suspended) return { model: heard, effects: [{ type: "stop_mic" }] };
   const next = heard;
   const context: ParseContext = {
     state: next.state, draft: draftFields(next.draft), requestedField: next.requestedField,
@@ -218,6 +248,9 @@ function onDraftFields(
 function checkDraft(m: ControllerModel, deps: WorkflowDeps): ControllerTransition {
   const draft = m.draft;
   if (!draft) return stay(m);
+  if (draft.kind === "add_payment" && (draft.paymentDeltaPaise === null || !Number.isSafeInteger(draft.paymentDeltaPaise) || draft.paymentDeltaPaise <= 0)) {
+    return ask(m, "receivedPaise", "invalid");
+  }
   const missing = CREATE_REQUIRED.find((f) => draft.values[f] === undefined);
   if (missing) return ask(m, missing, "missing");
   const result = deps.calculate(withDefaults(draft.values));
@@ -251,7 +284,11 @@ function onConfirm(m: ControllerModel, deps: WorkflowDeps): ControllerTransition
   if (check.status !== "VALID") return checkDraft({ ...m, state: "DRAFT", confirmationRevision: null }, deps);
   const change = freeze(m.draft, check.values, deps);
   if (!change) return stay(m);
-  const next: ControllerModel = { ...m, state: "SAVING", pendingOperation: change, listenPurpose: null };
+  Object.freeze(change.payload); Object.freeze(change);
+  const next: ControllerModel = {
+    ...m, state: "SAVING", pendingOperation: change, listenPurpose: null,
+    applyInFlight: true, lookupInFlight: false, cancelRequested: false,
+  };
   return { model: next, effects: [{ type: "apply", change }] };
 }
 
@@ -302,7 +339,7 @@ function resolveBatch(m: ControllerModel, target: BatchTarget | null, r: TargetI
   if (target?.kind === "selected") id = target.batchId;
   else if (target?.kind === "spoken") {
     const ref = target.reference.trim().toLowerCase();
-    const list = deps.listBatches();
+    const list = readList(deps);
     if (list.status !== "READABLE") return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
     const hits = list.batches.filter((b) => b.id.toLowerCase() === ref);
     const bad = list.unreadable.filter((u) => u.batchId?.toLowerCase() === ref);
@@ -315,7 +352,7 @@ function resolveBatch(m: ControllerModel, target: BatchTarget | null, r: TargetI
   } else id = m.selectedBatchId;
   // No reference and no selection: ask, even when only one batch exists.
   if (id === null) return { ok: false, transition: askBatch(m, r, "missing") };
-  const read = deps.readBatch(id);
+  const read = readRecord(deps, id);
   if (read.status !== "FOUND") {
     return { ok: false, transition: unreadable(m, id, read.status === "ABSENT" ? "missing" : "unreadable", r) };
   }
@@ -420,9 +457,13 @@ function explainReply(batchId: BatchId, row: ExplanationRow): Reply {
 
 /** "Rehne do" discards only an uncommitted draft; nothing saved is undone or denied. */
 function onCancel(m: ControllerModel): ControllerTransition {
-  if (inFlight(m)) return stay(m); // S4: settle the pending save first.
+  if (inFlight(m)) {
+    const next = { ...m, cancelRequested: true, confirmationRevision: null };
+    // Wait for the original apply result; an early ABSENT lookup could race it.
+    return m.applyInFlight ? { model: next, effects: [{ type: "stop_mic" }] } : requestLookup(next);
+  }
   if (m.draft === null && m.awaitingBatch === null) return stay(m);
-  return say({ ...clearDraft(m, "IDLE"), awaitingBatch: null }, reply("cancelled", {}));
+  return say({ ...clearDraft(m, "IDLE"), awaitingBatch: null, suspended: false, storageRefreshPending: false }, reply("cancelled", {}));
 }
 
 // ── Save results ─────────────────────────────────────────────────────────────
@@ -430,14 +471,135 @@ function onCancel(m: ControllerModel): ControllerTransition {
 function onApplyResult(
   m: ControllerModel, e: Extract<WorkflowEvent, { type: "apply_result" }>, deps: WorkflowDeps,
 ): ControllerTransition {
-  if (m.state !== "SAVING" || m.pendingOperation?.opId !== e.opId) return stay(m);
-  if (e.result.status !== "VERIFIED") return stay(m); // S4: failure outcomes.
-  return saved(m, e.result.batch, deps);
+  if (!inFlight(m) || !m.applyInFlight || m.pendingOperation?.opId !== e.opId) return stay(m);
+  const settled = { ...m, applyInFlight: false, lookupInFlight: false, confirmationRevision: null };
+  switch (e.result.status) {
+    case "VERIFIED":
+      if (m.storageRefreshPending || !matchesApplied(m.pendingOperation, e.result.batch, deps)) {
+        return requestLookup({ ...settled, state: "UNVERIFIED" });
+      }
+      return saved(settled, e.result.batch, deps);
+    case "KNOWN_FAILED":
+      if (m.cancelRequested) return say(clearDraft(settled, "IDLE"), reply("cancelled", {}));
+      return say({ ...settled, state: "SAVE_FAILED", pendingOperation: null }, reply("save_failed", {}));
+    case "UNVERIFIED": return requestLookup({ ...settled, state: "UNVERIFIED" });
+    case "CONFLICT": return resolveConflict(settled, deps);
+    case "INVALID": {
+      if (m.cancelRequested) return say(clearDraft(settled, "IDLE"), reply("cancelled", {}));
+      const next = { ...settled, pendingOperation: null, state: "DRAFT" as const, draftRevision: m.draftRevision + 1 };
+      return ask(next, clarificationFor(e.result.issues[0]?.field ?? "pieces"), "invalid");
+    }
+  }
+}
+
+/** Exactly one lookup outstanding; unreadable results never create a retry loop. */
+function requestLookup(m: ControllerModel): ControllerTransition {
+  if (!m.pendingOperation || m.applyInFlight || m.lookupInFlight) return stay(m);
+  return {
+    model: { ...m, state: "UNVERIFIED", lookupInFlight: true, confirmationRevision: null },
+    effects: [{ type: "lookup", change: m.pendingOperation }],
+  };
+}
+
+function uncertain(m: ControllerModel): ControllerTransition {
+  return say({ ...m, state: "UNVERIFIED", lookupInFlight: false }, reply("unverified", { batchId: m.pendingOperation?.batchId ?? "" }));
+}
+
+function onLookupResult(m: ControllerModel, e: Extract<WorkflowEvent, { type: "lookup_result" }>, deps: WorkflowDeps): ControllerTransition {
+  const change = m.pendingOperation;
+  if (m.state !== "UNVERIFIED" || !change || change.opId !== e.opId || !m.lookupInFlight || m.applyInFlight) return stay(m);
+  const next = { ...m, lookupInFlight: false };
+  switch (e.result.status) {
+    case "FOUND":
+      if (!sameChange(change, e.result.entry.change) || e.result.entry.opId !== change.opId || !matchesApplied(change, e.result.batch, deps)) return uncertain(next);
+      return saved(next, e.result.batch, deps);
+    case "UNREADABLE": return uncertain(next);
+    case "CONFLICT": return resolveConflict(next, deps);
+    case "ABSENT":
+      // An external change invalidates prior consent; never silently rebase/recreate.
+      if (m.storageRefreshPending) return resolveConflict(next, deps);
+      if (m.cancelRequested) return say(clearDraft(next, "IDLE"), reply("cancelled", {}));
+      return {
+        model: { ...next, state: "SAVING", applyInFlight: true },
+        effects: [{ type: "apply", change }], // same object, opId, target, payload and base revision
+      };
+  }
+}
+
+function sameChange(a: FrozenChange, b: FrozenChange): boolean {
+  if (a.opId !== b.opId || a.batchId !== b.batchId || a.expectedRevision !== b.expectedRevision || a.kind !== b.kind) return false;
+  const left = a.payload as unknown as Record<string, unknown>, right = b.payload as unknown as Record<string, unknown>;
+  return Object.keys(left).length === Object.keys(right).length && Object.keys(left).every(k => Object.hasOwn(right, k) && left[k] === right[k]);
+}
+
+function matchesApplied(change: FrozenChange, batch: Batch, deps: WorkflowDeps): boolean {
+  const entry = batch.history.find(h => h.opId === change.opId);
+  return batch.id === change.batchId && batch.appliedOpIds.includes(change.opId)
+    && entry?.kind === change.kind && sameChange(change, entry.change) && deps.calculate(valuesOf(batch)).status === "VALID";
+}
+
+/** A conclusive conflict permits reconciliation, never an automatic rebased retry. */
+function resolveConflict(m: ControllerModel, deps: WorkflowDeps): ControllerTransition {
+  const batchId = m.pendingOperation?.batchId ?? (m.draft?.target?.kind === "selected" ? m.draft.target.batchId : "");
+  if (m.cancelRequested) return say(clearDraft(m, "IDLE"), reply("conflict", { batchId }));
+  const reconciled = reloadDraft({ ...m, pendingOperation: null, applyInFlight: false, lookupInFlight: false }, deps);
+  const notice = say({ ...reconciled.model, confirmationRevision: null }, reply("conflict", { batchId }));
+  return { model: { ...reconciled.model, lastReply: reconciled.model.lastReply ?? notice.model.lastReply }, effects: [...notice.effects, ...reconciled.effects] };
+}
+
+function onStorageChanged(m: ControllerModel, deps: WorkflowDeps): ControllerTransition {
+  const suspended = { ...m, suspended: true, storageRefreshPending: true, confirmationRevision: null };
+  if (inFlight(m)) {
+    const lookup = m.state === "UNVERIFIED" ? requestLookup(suspended) : stay(suspended);
+    return { model: lookup.model, effects: [{ type: "stop_mic" }, { type: "reload_records" }, ...lookup.effects] };
+  }
+  return reloadDraft(suspended, deps);
+}
+
+/** Reload canonical values before any new read-back. Read failures preserve the
+ * unsaved intention on screen and suspend edits; listen/reselection retries loading.
+ */
+function reloadDraft(m: ControllerModel, deps: WorkflowDeps): ControllerTransition {
+  const prefix: WorkflowEffect[] = [{ type: "stop_mic" }, { type: "reload_records" }];
+  const d = m.draft;
+  let fresh: ControllerModel = { ...m, confirmationRevision: null, pendingOperation: null, applyInFlight: false, lookupInFlight: false };
+  if (!d || d.kind === "create") {
+    if (readList(deps).status !== "READABLE") {
+      const notice = say({ ...fresh, state: d ? "DRAFT" : "IDLE", suspended: true }, reply("unreadable_record", { batchId: "", status: "unreadable" }));
+      return { model: notice.model, effects: [...prefix, ...notice.effects] };
+    }
+  } else {
+    const id = d.target?.kind === "selected" ? d.target.batchId : "";
+    const read = readRecord(deps, id);
+    if (read.status !== "FOUND" || deps.calculate(valuesOf(read.batch)).status !== "VALID") {
+      const notice = say({ ...fresh, state: "DRAFT", suspended: true, requestedField: "batch" },
+        reply("unreadable_record", { batchId: id, status: read.status === "ABSENT" ? "missing" : "unreadable" }));
+      return { model: notice.model, effects: [...prefix, ...notice.effects] };
+    }
+    const values: DraftValues = { ...valuesOf(read.batch), source: d.values.source ?? "voice" };
+    if (d.kind === "correct_rate") Object.assign(values, { ratePaise: d.values.ratePaise });
+    else if (d.kind === "set_rejected") Object.assign(values, { rejectedCount: d.values.rejectedCount });
+    else Object.assign(values, { receivedPaise: read.batch.receivedPaise + (d.paymentDeltaPaise ?? 0) });
+    fresh = { ...fresh, draft: { ...d, values, baseRevision: read.batch.revision } };
+  }
+  fresh = { ...fresh, suspended: false, storageRefreshPending: false, cancelRequested: false };
+  if (!fresh.draft) return { model: { ...fresh, state: "IDLE", lastReply: null }, effects: prefix };
+  const checked = checkDraft(bump(fresh, fresh.draft), deps);
+  return { model: checked.model, effects: [...prefix, ...checked.effects] };
+}
+
+function readRecord(deps: WorkflowDeps, id: BatchId): ReadBatchResult {
+  try { return deps.readBatch(id); }
+  catch { return { status: "UNREADABLE", record: { key: `kkh.batch.${id}`, batchId: id, reason: "read failed" } }; }
+}
+function readList(deps: WorkflowDeps): ListBatchesResult {
+  try { return deps.listBatches(); } catch { return { status: "UNREADABLE", reason: "list failed" }; }
 }
 
 function saved(m: ControllerModel, batch: Batch, deps: WorkflowDeps): ControllerTransition {
   const values = figures(batch, deps.calculate(valuesOf(batch)));
-  return say({ ...clearDraft(m, "SAVED"), cancelRequested: false, awaitingBatch: null }, reply("saved", values));
+  const receipt = say({ ...clearDraft(m, "SAVED"), awaitingBatch: null }, reply("saved", values));
+  return m.storageRefreshPending ? { ...receipt, effects: [{ type: "reload_records" }, ...receipt.effects] } : receipt;
 }
 
 /** A saved batch's figures; totals only when the canonical values calculate as valid. */
@@ -498,6 +660,7 @@ function clearDraft(m: ControllerModel, state: WorkflowState): ControllerModel {
   return {
     ...m, state, draft: null, pendingOperation: null, confirmationRevision: null,
     requestedField: null, listenPurpose: null,
+    applyInFlight: false, lookupInFlight: false, cancelRequested: false, suspended: false, storageRefreshPending: false,
   };
 }
 
@@ -532,7 +695,7 @@ function freeze(draft: WorkflowDraft, values: BatchValues, deps: WorkflowDeps): 
 
 /** Batch IDs are small numbers so they can be spoken ("batch teen"). */
 function nextBatchId(deps: WorkflowDeps): BatchId {
-  const list = deps.listBatches();
+  const list = readList(deps);
   if (list.status !== "READABLE") return deps.newId();
   const ids = [...list.batches.map((b) => b.id), ...list.unreadable.map((u) => u.batchId ?? "")];
   const max = ids.reduce((acc, id) => (/^\d+$/.test(id) ? Math.max(acc, Number(id)) : acc), 0);

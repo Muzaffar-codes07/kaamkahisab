@@ -57,7 +57,7 @@ export function fakeExplain(b: Batch): readonly ExplanationRow[] {
 export class FakeStore {
   readonly records = new Map<string, string>();
   writes = 0;
-  /** Next read of each key fails (simulates a failed/corrupt verification read). */
+  /** Reads fail until the key is removed (simulates inaccessible storage). */
   failReads = new Set<BatchId>();
 
   key(id: BatchId): string {
@@ -77,7 +77,10 @@ export class FakeStore {
     const raw = this.records.get(this.key(id));
     if (raw === undefined) return { status: "ABSENT" };
     try {
-      return { status: "FOUND", batch: JSON.parse(raw) as Batch };
+      const batch = JSON.parse(raw) as Batch;
+      if (batch.id !== id || batch.schemaVersion !== 1 || !Number.isSafeInteger(batch.revision) || batch.revision < 1
+        || !Array.isArray(batch.history) || !Array.isArray(batch.appliedOpIds) || fakeCalculate(batch).status !== "VALID") throw new Error("invalid schema");
+      return { status: "FOUND", batch };
     } catch {
       return { status: "UNREADABLE", record: { key: this.key(id), batchId: id, reason: "invalid JSON" } };
     }
@@ -86,13 +89,11 @@ export class FakeStore {
   listBatches = (): ListBatchesResult => {
     const batches: Batch[] = [];
     const unreadable: { key: string; batchId: string | null; reason: string }[] = [];
-    for (const [key, raw] of this.records) {
+    for (const [key] of this.records) {
       const id = key.slice("kkh.batch.".length);
-      try {
-        batches.push(JSON.parse(raw) as Batch);
-      } catch {
-        unreadable.push({ key, batchId: id, reason: "invalid JSON" });
-      }
+      const read = this.readBatch(id);
+      if (read.status === "FOUND") batches.push(read.batch);
+      else if (read.status === "UNREADABLE") unreadable.push(read.record);
     }
     return { status: "READABLE", batches, unreadable };
   };
@@ -112,6 +113,8 @@ export class FakeStore {
       return { status: "CONFLICT", reason: "stale revision" };
     }
     const next = this.next(before, change);
+    const validated = fakeCalculate(next);
+    if (validated.status === "INVALID") return validated;
     this.records.set(this.key(change.batchId), JSON.stringify(next));
     this.writes += 1;
     if (simulate === "ack_lost_after_write") return { status: "UNVERIFIED", reason: "simulated" };
@@ -124,9 +127,10 @@ export class FakeStore {
   lookup = (change: FrozenChange): LookupResult => {
     const current = this.readBatch(change.batchId);
     if (current.status === "UNREADABLE") return { status: "UNREADABLE", reason: current.record.reason };
-    if (current.status === "ABSENT") return { status: "ABSENT" };
+    if (current.status === "ABSENT") return change.kind === "create" ? { status: "ABSENT" } : { status: "CONFLICT", reason: "target missing" };
     const entry = current.batch.history.find((h) => h.opId === change.opId);
-    if (!entry) return { status: "ABSENT" };
+    if (!entry) return change.kind === "create" || current.batch.revision !== change.expectedRevision
+      ? { status: "CONFLICT", reason: "base changed" } : { status: "ABSENT" };
     return JSON.stringify(entry.change) === JSON.stringify(change)
       ? { status: "FOUND", batch: current.batch, entry }
       : { status: "CONFLICT", reason: "op ID reused" };
