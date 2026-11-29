@@ -287,3 +287,50 @@ describe("Codex task 20: \"mat\" negates a cancel", () => {
     });
   });
 });
+
+describe("PR #16 re-review (Muzaffar, at 9e93d1b): follow-ups to an open amendment", () => {
+  const seedPlain3 = () => {
+    const change: FrozenChange = {
+      kind: "create", batchId: "3", opId: "seed-3", expectedRevision: null,
+      payload: { pieces: 20, rejectedCount: 0, ratePaise: 600, receivedPaise: 4000, source: "voice", createdAt: "2026-11-29T00:00:00Z" },
+    };
+    expect(apply(change)).toMatchObject({ status: "VERIFIED" });
+  };
+  const untouched = () => expect(readBatch("3"))
+    .toMatchObject({ status: "FOUND", batch: { ratePaise: 600, receivedPaise: 4000, rejectedCount: 0, revision: 1 } });
+
+  it.each(["batch teen ka rate aath rupaye", "batch teen mein teen piece reject hue"])(
+    "after \"%s\", a two-change follow-up asks again and \"haan\" saves nothing", (first) => {
+      withMemoryStorage(() => {
+        seedPlain3();
+        const m = speak([first, "saat rupaye har piece, do piece reject hue", "haan"], "3");
+        expect(m.state).not.toBe("SAVED");
+        untouched();
+      });
+    });
+  it("a two-change follow-up to an open amendment is a question, carrying the draft", () => {
+    const amend = { pieces: 20, ratePaise: 800, receivedPaise: 4000, rejectedCount: 0 };
+    expect(parse("saat rupaye har piece, do piece reject hue", confirming(amend, "3")))
+      .toEqual({ kind: "clarify", field: "correction_field", reason: "ambiguous", fields: amend });
+  });
+  it("an answer to \"which value?\" with two values asks again", () => {
+    expect(parse("saat rupaye har piece, do piece reject hue", { ...asked("correction_field", D) }))
+      .toEqual({ kind: "clarify", field: "correction_field", reason: "ambiguous", fields: D });
+  });
+  it("an answer to a field question that adds another value asks the field again", () => {
+    expect(parse("chhe rupaye har piece, do piece reject hue", asked("ratePaise", { pieces: 20, receivedPaise: 4000 })))
+      .toEqual({ kind: "clarify", field: "ratePaise", reason: "ambiguous", fields: { pieces: 20, receivedPaise: 4000 } });
+  });
+  it("controls: a single-field follow-up to an open amendment still saves", () => {
+    withMemoryStorage(() => {
+      seedPlain3();
+      const m = speak(["batch teen ka rate aath rupaye", "saat rupaye har piece", "haan"], "3");
+      expect(m.state).toBe("SAVED");
+      expect(readBatch("3")).toMatchObject({ status: "FOUND", batch: { ratePaise: 700, rejectedCount: 0, revision: 2 } });
+    });
+  });
+  it("controls: a complete new batch is not limited", () => {
+    expect(parse("Bees piece diye, do reject hue, chhe rupaye har piece, chaalis rupaye mile", idle()))
+      .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, rejectedCount: 2, ratePaise: 600, receivedPaise: 4000 } });
+  });
+});

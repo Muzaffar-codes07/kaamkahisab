@@ -257,10 +257,21 @@ function decide(words: string, context: ParseContext): ParseResult {
     if (c.allTags.includes("GAVE")) return { kind: "draft", intent: "create", fields: {}, target: null };
     if (c.allTags.some((t) => t === "CAME" || t === "GOT" || t === "INCOMING_ME")) return { kind: "incoming_not_supported" };
   }
+  // One change at a time. The workflow applies only one field of an amendment, so a follow-up or
+  // answer carrying several values would be half-applied ("saat rupaye har piece, do piece reject
+  // hue" on an open amendment). Ask again and keep the open draft. A new handover sentence
+  // ("bees piece diye, ...") is a whole new batch and is not limited.
+  const several = Object.keys(fields).length > 1;
   if (requested === "correction_field") {
-    return empty ? clarify("correction_field", "missing", context.draft) : { kind: "draft", intent: "correct", fields, target };
+    if (empty) return clarify("correction_field", "missing", context.draft);
+    if (several) return clarify("correction_field", "ambiguous", context.draft);
+    return { kind: "draft", intent: "correct", fields, target };
   }
-  if (answering) return empty ? clarify(requested, "missing", {}) : { kind: "draft", intent: "create", fields, target: null };
+  if (answering) {
+    if (empty) return clarify(requested, "missing", {});
+    if (!c.newHandover && Object.keys(fields).some((f) => f !== requested)) return clarify(requested, "ambiguous", context.draft);
+    return { kind: "draft", intent: "create", fields, target: null };
+  }
   if (empty) return { kind: "not_understood" };
   // "Batch teen ka rate saat rupaye": a change to a named saved batch; the workflow resolves it.
   if (target !== null && !c.newHandover) {
@@ -275,7 +286,10 @@ function decide(words: string, context: ParseContext): ParseResult {
     return { kind: "draft", intent: "correct", fields, target: null };
   }
   // With a draft open, a partial statement edits it; "N piece diye" starts a new batch.
-  if (hasValues(context.draft) && !c.newHandover) return { kind: "draft", intent: "correct", fields, target };
+  if (hasValues(context.draft) && !c.newHandover) {
+    if (several) return clarify("correction_field", "ambiguous", context.draft);
+    return { kind: "draft", intent: "correct", fields, target };
+  }
   const missing = CREATE_ORDER.find((f) => fields[f] === undefined);
   if (missing) return clarify(missing, "missing", fields); // P05: never assume nothing was received
   return { kind: "draft", intent: "create", fields, target: null };
