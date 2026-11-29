@@ -87,6 +87,15 @@ describe("app wiring: store effects and failures", () => {
       const { runtime } = await ready({ workflowDeps: deps, store: ports });
       runtime.actions.confirm(); await runtime.idle();
       expect(runtime.view().notReady).toContain("store"); expect(runtime.view().model.state).not.toBe("SAVED");
+      if (missing === "apply") {
+        expect(runtime.view().model.state).toBe("SAVE_FAILED"); expect(runtime.view().model.draft).not.toBeNull();
+        runtime.actions.retry(); await runtime.idle();
+        expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+        runtime.actions.pressTalk(); expect(runtime.view().listening).toBe(true);
+      } else {
+        expect(runtime.view().model.state).toBe("UNVERIFIED"); expect(runtime.view().model.lookupInFlight).toBe(false);
+        runtime.actions.retry(); await runtime.idle(); expect(runtime.view().model.lookupInFlight).toBe(false);
+      }
       runtime.dispose();
     }
   });
@@ -143,6 +152,15 @@ describe("app wiring: recognition, playback, actions and lifecycle", () => {
     speech.onEvent({ type: "error", message: "Recognition: not-allowed" }); await runtime.idle();
     expect(runtime.view().model.draft).toBe(draft); expect(runtime.view().model.state).toBe("DRAFT");
     expect(runtime.view().captions[0]?.replyId).toBe("voice_unavailable"); expect(runtime.view().model.confirmationRevision).toBeNull();
+  });
+  it("reduced mode belongs to the current confirmation and clears on cancel or corrected read-back", async () => {
+    const speech = new FakeSpeech(); speech.outcome = "reject";
+    const { runtime } = makeRuntime({ speech }); runtime.actions.typedFields(P01); await runtime.idle();
+    expect(runtime.view().reducedFunction).toBe(true);
+    runtime.actions.cancel(); expect(runtime.view().model.state).toBe("IDLE"); expect(runtime.view().reducedFunction).toBe(false);
+    await runtime.idle(); speech.outcome = "resolve";
+    runtime.actions.typedFields(P01); await runtime.idle();
+    expect(runtime.view().model.state).toBe("AWAITING_CONFIRM"); expect(runtime.view().reducedFunction).toBe(false);
   });
   it("no recognition API reports unavailability without starting a listener", () => {
     const speech = new FakeSpeech(); speech.capabilities = () => ({ recognition: false, synthesis: true, hindiVoices: speech.voices });

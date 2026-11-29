@@ -188,6 +188,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     update({
       model: result.model, ...(newTurn ? { captions: [] } : {}),
       ...(event.type === "readback_completed" && result.model.state === "AWAITING_CONFIRM" ? { reducedFunction: event.reducedFunction } : {}),
+      ...(result.model.state !== "AWAITING_CONFIRM" ? { reducedFunction: false } : {}),
     });
     for (const effect of result.effects) run(effect);
   }
@@ -218,8 +219,11 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
           if (result.status === "VERIFIED") refreshBatches();
         } catch (cause) {
           fail(cause);
-          // A thrown write may already have committed. Never label it a pre-write failure.
-          if (!(cause instanceof NotReady)) dispatch({ type: "apply_result", opId: effect.change.opId, result: { status: "UNVERIFIED", reason: String(cause) } });
+          // The known placeholder has no write implementation. Every other thrown
+          // write may have committed and must be resolved by lookup.
+          dispatch({ type: "apply_result", opId: effect.change.opId, result: cause instanceof NotReady
+            ? { status: "KNOWN_FAILED", reason: "store not ready" }
+            : { status: "UNVERIFIED", reason: String(cause) } });
         }
         return;
       }
@@ -230,7 +234,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
           if (result.status === "FOUND") refreshBatches();
         } catch (cause) {
           fail(cause);
-          if (!(cause instanceof NotReady)) dispatch({ type: "lookup_result", opId: effect.change.opId, result: { status: "UNREADABLE", reason: String(cause) } });
+          dispatch({ type: "lookup_result", opId: effect.change.opId, result: { status: "UNREADABLE", reason: String(cause) } });
         }
         return;
       }
