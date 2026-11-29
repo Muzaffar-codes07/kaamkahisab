@@ -4,7 +4,6 @@
 // left out rather than invented. Wording marked "agreed" comes from the PRD/TRD/Round 1 prompt;
 // the rest is proposed wording for the team to check.
 import type { ReplyId, ReplyValues } from "../contract";
-import { rateNeedsRecheck } from "../money/rate-sanity";
 import { hindiNumber } from "./hindi-numbers";
 
 export { hindiNumber } from "./hindi-numbers";
@@ -13,6 +12,13 @@ export { hindiNumber } from "./hindi-numbers";
 function count(values: ReplyValues, key: string): number | undefined {
   const v = values[key];
   return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+}
+
+// Lane-B advisory only: unusual rates get an explicit read-back question, never a cap.
+const RATE_RECHECK_THRESHOLD_PAISE = 10_000;
+
+function rateNeedsRecheck(ratePaise: number | undefined): boolean {
+  return ratePaise !== undefined && Number.isSafeInteger(ratePaise) && ratePaise > RATE_RECHECK_THRESHOLD_PAISE;
 }
 
 /** Whole paise as spoken rupees: 600 → "छह रुपये", 150 → "डेढ़ रुपये", 12000 → "एक सौ बीस रुपये". */
