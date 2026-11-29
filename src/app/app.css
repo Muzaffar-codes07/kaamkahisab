@@ -116,6 +116,14 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .heard .interim { font-style: italic; }
 .heard .final { color: var(--text); }
 .heard .label { font-weight: 600; }
+.hint {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-weight: 600;
+}
 
 /* The main control: big, thumb-reachable, unmistakable while listening. */
 .talk {
