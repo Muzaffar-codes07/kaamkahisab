@@ -1,0 +1,17 @@
+# Allow only build inputs into the image context.
+*
+!package.json
+!package-lock.json
+!.npmrc
+!.nvmrc
+!tsconfig.json
+!vite.config.ts
+!index.html
+!speech-test.html
+!src/
+!src/**
+!tests/
+!tests/**
+!scripts/
+!scripts/**
+**/.env*
