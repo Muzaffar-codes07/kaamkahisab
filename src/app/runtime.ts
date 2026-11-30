@@ -267,6 +267,16 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       update({ batches: { status: "UNREADABLE", reason: cause instanceof NotReady ? "Store not ready" : "Storage could not be read" } });
     }
   }
+  /** Opening with no saved batches (#78): the intro is shown as the caption, never spoken, so
+   * nothing talks before she presses the button. Her first turn replaces it. */
+  function showIntroOnEmptyStart(): void {
+    const list = view.batches;
+    if (list?.status !== "READABLE" || list.batches.length > 0 || list.unreadable.length > 0) return;
+    if (view.captions.length > 0 || view.model.state !== "IDLE") return;
+    let text: string;
+    try { text = formatReply("intro", {}); } catch (cause) { fail(cause); return; }
+    update({ captions: [{ replyId: "intro", values: {}, text, developerFallback: false }] });
+  }
   function interruptOutput(): void {
     turn += 1;
     if (view.speaking) {
@@ -366,7 +376,9 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     activeSession = sessionId;
     sessionHeard = false;
     clearTurn();
-    update({ listening: true, interim: "", lastFinal: "", heardNothing: false });
+    // The intro is only a hint until her first press; once she is speaking, it goes.
+    const introOnly = view.captions.length > 0 && view.captions.every(c => c.replyId === "intro");
+    update({ listening: true, interim: "", lastFinal: "", heardNothing: false, ...(introOnly ? { captions: [] } : {}) });
     cue("listenStart");
     try { ports.speech.start(sessionId); }
     catch (cause) { activeSession = null; handleSpeechEvent({ type: "error", message: String(cause) }); }
@@ -413,6 +425,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
 
   try { setCapabilities(ports.speech.capabilities()); } catch (cause) { fail(cause); }
   refreshBatches();
+  showIntroOnEmptyStart();
   try {
     unsubscribeStore = guard("store", ports.store.subscribeToExternalChanges)(change => {
       if (disposed) return;

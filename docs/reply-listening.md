@@ -10,7 +10,7 @@ Use the listed app route when available. Cancel unconfirmed edits between scenar
 
 | Key | Call (reply ID, values / paise) | Exact text to hear | Phone route | Characters | Agreed | Verdict |
 |---|---|---|---|---:|---|---|
-| intro | `["intro",{}]` | नमस्ते। बटन दबाकर बोलिए: कितने पीस दिए, हर पीस कितने रुपये का, और कितने रुपये मिले। | Not reachable: the app never speaks this reply (see Open findings). | 83 | no | ok |
+| intro | `["intro",{}]` | नमस्ते। बटन दबाकर बोलिए: कितने पीस दिए, हर पीस कितने रुपये का, और कितने रुपये मिले। | Never spoken. Since #78 it is shown as the caption when the app opens with no saved batches (see Findings after the listening pass). | 83 | no | ok |
 | replay_offer | `["replay_offer",{}]` | फिर से सुनना हो तो 'फिर से सुनाओ' बोलिए। | Playback: no reliable direct phone UI path; hear this exact row via hi-IN TTS. | 40 | no |  |
 | incoming_or_handed_over | `["incoming_or_handed_over",{}]` | ये पीस आपने वापस दिए, या आपको मिले? | Say: Bees piece aaye. | 35 | yes | ok |
 | incoming_not_supported | `["incoming_not_supported",{}]` | अभी सिर्फ़ आपके दिए हुए पीस का हिसाब लिखा जाता है। आए हुए पीस से कोई बैच नहीं बना। | After the incoming question, say the pieces came to you. | 82 | no | ok |
@@ -111,7 +111,7 @@ Use the listed app route when available. Cancel unconfirmed edits between scenar
 ## Listening pass (30 Nov 2026)
 
 - **Who and where:** Vedanshu marked the 27 rows on the phone-check page; the owner relayed the report. Its header shows Windows Chrome, "Microsoft Kalpana - Hindi (India)", rate 0.9, 30 Nov 20:35 IST, which is the browser the page ran in. Which device and voice the audio was heard on was not recorded.
-- **Scope:** 27 rows, the 26 with an app route plus `clarify.receivedPaise.invalid` (reached by P08's setup; see the 19:02:56 row in [`test-log.md`](test-log.md)). The owner chose this scope ("go with b"). `intro` was in it because the checklist gave it an app route, which turned out to be wrong (see Open findings); its "ok" judges the text as played on the page.
+- **Scope:** 27 rows, the 26 with an app route plus `clarify.receivedPaise.invalid` (reached by P08's setup; see the 19:02:56 row in [`test-log.md`](test-log.md)). The owner chose this scope ("go with b"). `intro` was in it because the checklist gave it an app route, which turned out to be wrong at the time (see Findings after the listening pass); its "ok" judges the text as played on the page.
 - **Result:** 27 marks: 23 ok and 4 unnatural, 0 long. The 4 unnatural marks are not judgements of those replies' text: each note says the reply could not be reached in the app, so the mark records that attempt and not how the reply sounds.
 
 The four "unnatural" marks describe what the app did when the reply was tried by speaking, not the reply's wording, so none is reworded. Each is logged as a finding:
@@ -159,9 +159,9 @@ Vedanshu spoke to the live app (built from 86295d0) on a CPH2661, Android 16, Ch
 | `remaining.8000` | 20:45:10 |
 | `rejected.none` | 20:45:10 |
 
-## Open findings
+## Findings after the listening pass
 
-- **`intro` is never spoken.** `formatReply` defines it, but nothing in `src/app` or `src/workflow` emits an `intro` reply, and the caption check never saw it. Wiring it up (or removing it) is a code change, left for after the code freeze.
+- **Fixed (#78): `intro` was never shown.** At the time of the caption check, nothing in `src/app` or `src/workflow` emitted an `intro` reply. Now, when the app opens with no saved batches, the intro is shown as the caption and is not spoken; her first press of the talk button clears it. This is not on the live link (built from 86295d0).
 - **Fixed (#79): "…रेट सात रुपये कर दो" asked for the piece count.** "कर दो" is now read as "do it", not 2. See [`misheard.md`](misheard.md).
 
 ## Not in Round 2 scope

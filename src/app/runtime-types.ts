@@ -44,7 +44,8 @@ export interface Caption {
   readonly replyId: ReplyId;
   /** Structured values from the controller; display never reparses the spoken text. */
   readonly values: ReplyValues;
-  /** Exactly the text spoken, or for a developer fallback the marked text that is never spoken. */
+  /** Exactly the text spoken, or for a developer fallback the marked text that is never spoken.
+   * The opening intro on an empty start (#78) is shown, not spoken. */
   readonly text: string;
   readonly developerFallback: boolean;
 }
