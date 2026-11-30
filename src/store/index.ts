@@ -175,6 +175,7 @@ export function subscribeToExternalChanges(listener: (change: ExternalStorageCha
 export { exportBackup, importBackup, type BackupResult, type RestoreSummary } from "./backup";
 export { readContractors, setContractor, type Contractors, type SetContractorResult } from "./contractors";
 export { readSampleIds, removeSample, type SampleResult } from "./sample";
+export { addStock, listStock, type AddStockResult, type StockRecord } from "./stock";
 
 /** The demo link's sample hisaab, written through the same verified apply as every batch. */
 export function loadSample(now: Date = new Date()): SampleResult {

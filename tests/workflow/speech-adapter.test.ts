@@ -171,14 +171,20 @@ describe("speech: playback and lifecycle", () => {
     await Promise.resolve(); expect(resolved).toBe(false);
     u.onend!(); await promise; expect(resolved).toBe(true);
   });
-  it("rejects missing hi-IN voices, English voices and missing synthesis without speaking", async () => {
+  it("rejects unknown and missing voices and missing synthesis without speaking", async () => {
     const b = browser();
-    await expect(b.adapter.speak("परीक्षण", english.voiceURI)).rejects.toThrow("hi-IN voice unavailable");
+    await expect(b.adapter.speak("परीक्षण", "no-such-voice")).rejects.toThrow("hi-IN voice unavailable");
     b.synthesis.getVoices.mockReturnValue([]);
     await expect(b.adapter.speak("परीक्षण", hindi.voiceURI)).rejects.toThrow("hi-IN voice unavailable");
     expect(b.synthesis.speak).not.toHaveBeenCalled();
     const missing = browser({ noSynthesis: true });
     await expect(missing.adapter.speak("परीक्षण", hindi.voiceURI)).rejects.toThrow("synthesis unavailable");
+  });
+  it("speaks English with an English voice and its own language tag, for the English screen language", () => {
+    const b = browser();
+    void b.adapter.speak("Is that right?", english.voiceURI).catch(() => {});
+    expect(b.utterances.at(-1)).toMatchObject({ text: "Is that right?", lang: "en-US", voice: english });
+    expect(b.synthesis.speak).toHaveBeenCalledOnce();
   });
   it("aborts and detaches listening before speech; a late final cannot become a command", async () => {
     const b = browser(); b.adapter.start("s1"); const r = b.recognitions[0]!, lateResult = r.onresult!;

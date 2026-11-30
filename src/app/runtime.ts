@@ -9,6 +9,7 @@ import type { SampleResult } from "../store/sample";
 import type { Cues } from "./cues";
 import { createWorkflow, defaultDeps, transition, type WorkflowDeps } from "../workflow";
 import { chooseTranscript } from "../parser/alternatives";
+import { createSideFlows } from "./side-flows";
 
 /** At most this many whole-turn guesses are parsed for one turn. */
 const MAX_TURN_GUESSES = 6;
@@ -18,7 +19,7 @@ function alternativesOf(t: FinalTranscript): readonly string[] {
   return Array.isArray(guesses) ? guesses.filter((g): g is string => typeof g === "string" && g.trim() !== "").slice(0, 2) : [];
 }
 
-export type { AppActions, AppPorts, AppRuntime, AppView, Caption, Lane } from "./runtime-types";
+export type { AppActions, AppPorts, AppRuntime, AppView, Caption, Lane, Lang, StockFlow } from "./runtime-types";
 import type { AppActions, AppPorts, AppRuntime, AppView, Caption, Lane } from "./runtime-types";
 
 class NotReady extends Error {
@@ -63,6 +64,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let view: AppView = {
     model: createWorkflow(), batches: null, captions: [], interim: "", lastFinal: "", notReady: [],
     simulation: "none", listening: false, speaking: false, lastError: null, contractors: emptyContractors(), sampleIds: [],
+    lang: "hi", notice: null, stock: { status: "idle" }, stockRecords: [],
     capabilities: { recognition: false, synthesis: false, hindiVoices: [] }, voiceURI: null, reducedFunction: false,
     heardNothing: false,
   };
@@ -150,6 +152,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
           fail(cause);
           return;
         }
+        if (side.intercept(parsed)) return;
         dispatch({ type: "parsed", result: parsed });
         return;
       }
@@ -200,9 +203,13 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
 
   /** Formats, captions and speaks one reply, after any reply already queued. */
   function say(reply: Reply, draftRevision: number): void {
+    // A draft that became stock is dropped without its "nothing saved".
+    if (quietCancel && reply.replyId === "cancelled") { quietCancel = false; return; }
     let caption: Caption;
+    const format = view.lang === "en" && ports.formatReplyEn ? ports.formatReplyEn : formatReply;
+    if (view.notice) update({ notice: null });
     try {
-      caption = { replyId: reply.replyId, values: reply.values, text: formatReply(reply.replyId, reply.values), developerFallback: false };
+      caption = { replyId: reply.replyId, values: reply.values, text: format(reply.replyId, reply.values), developerFallback: false };
     } catch (cause) {
       fail(cause);
       caption = { replyId: reply.replyId, values: reply.values, text: developerFallback(reply.replyId, reply.values), developerFallback: true };
@@ -230,7 +237,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     try {
       const caps = ports.speech.capabilities();
       setCapabilities(caps);
-      voiceURI = view.voiceURI ?? undefined;
+      voiceURI = view.lang === "en" ? ports.englishVoices?.()[0]?.voiceURI : view.voiceURI ?? undefined;
     } catch {
       voiceURI = undefined;
     }
@@ -261,6 +268,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   }
   function refreshBatches(): void {
     refreshContractors();
+    try { if (ports.store.listStock) update({ stockRecords: ports.store.listStock() }); } catch (cause) { fail(cause); }
     try { update({ batches: guard("store", ports.store.listBatches)() }); }
     catch (cause) {
       fail(cause);
@@ -372,6 +380,15 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     catch (cause) { activeSession = null; handleSpeechEvent({ type: "error", message: String(cause) }); }
   }
   function command(result: ParseResult): void { dispatch({ type: "parsed", result }); }
+  let quietCancel = false, sideSeq = 0;
+  const side = createSideFlows({
+    view: () => view, update, busy: () => blocked() || view.model.state === "SAVING",
+    speak: (text) => { let spoken = false; const run = speechChain.then(async () => { if (!disposed) spoken = await speak(text); }); speechChain = run; return run.then(() => spoken); },
+    // The flag is cleared by say() when that cancel's "cancelled" reply arrives (it may be queued).
+    dropDraftQuietly: () => { quietCancel = true; dispatch({ type: "parsed", result: { kind: "cancel" } }); },
+    addStock: ports.store.addStock, refresh: refreshBatches, newId: () => `stock-${Date.now()}-${++sideSeq}`,
+  });
+  const { intercept: _intercept, ...sideActions } = side;
   const actions: AppActions = {
     pressTalk,
     releaseTalk: () => { if (!disposed) stopMic(); },
@@ -406,6 +423,13 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     setContractor: (batchId, name) => {
       if (disposed || !ports.store.setContractor) return "UNAVAILABLE";
       try { return ports.store.setContractor(batchId, name); } catch (cause) { fail(cause); return "UNAVAILABLE"; } finally { refreshContractors(); }
+    },
+    ...sideActions,
+    answerHandedOver: () => {
+      const pieces = view.model.draft?.values.pieces;
+      if (view.model.requestedField === "pieces" && typeof pieces === "number") {
+        dispatch({ type: "parsed", result: { kind: "draft", intent: "create", fields: { pieces }, target: null } });
+      }
     },
     loadSample: () => sampleAction(ports.store.loadSample),
     removeSample: () => sampleAction(ports.store.removeSample),
