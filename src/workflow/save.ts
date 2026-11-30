@@ -4,7 +4,7 @@ import type {
 } from "../contract";
 import type { ControllerModel, ControllerTransition, WorkflowDeps } from "./model";
 import {
-  ask, bump, checkDraft, clearDraft, clarificationFor, figures, freeze, inFlight, readList, readRecord,
+  ask, askInvalid, bump, checkDraft, clearDraft, figures, freeze, inFlight, readList, readRecord,
   reply, say, stay, valuesOf, withDefaults,
 } from "./helpers";
 
@@ -29,7 +29,7 @@ export function onApplyResult(
     case "INVALID": {
       if (m.cancelRequested) return say(clearDraft(settled, "IDLE"), reply("cancelled", {}));
       const next = { ...settled, pendingOperation: null, state: "DRAFT" as const, draftRevision: m.draftRevision + 1 };
-      return ask(next, clarificationFor(e.result.issues[0]?.field ?? "pieces"), "invalid");
+      return askInvalid(next, e.result.issues, deps);
     }
   }
 }

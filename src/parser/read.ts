@@ -33,7 +33,21 @@ export function tokenize(text: string): string[] {
   t = t.replace(/[₹?!:"'`()[\]{}“”‘’…—–\-_/\\]/g, " ");
   t = t.replace(/(\d)(?=[^\d\s.])/g, "$1 ").replace(/([^\d\s.])(?=\d)/g, "$1 ");
   // The recogniser runs "har piece" together ("हरपीज", "हर्पीज"); read it as the two words.
-  return t.split(/\s+/).filter(Boolean).flatMap((w) => (RUN_TOGETHER.has(w) ? ["हर", "पीस"] : splitFusedYa(w)));
+  const words = t.split(/\s+/).filter(Boolean).flatMap((w) => (RUN_TOGETHER.has(w) ? ["हर", "पीस"] : splitFusedYa(w)));
+  const tokens: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    // "kar do" / "कर दो" means "do it", not two. Keep an existing imperative marker
+    // instead of deleting the phrase, so "haan kar do" never becomes bare consent.
+    if ((words[i] === "kar" || words[i] === "कर") && (words[i + 1] === "do" || words[i + 1] === "दो")) {
+      tokens.push("dijiye");
+      i++;
+    } else if (words[i] === "बच" && words[i + 1] !== undefined && isNumberToken(words[i + 1]!)) {
+      // Chrome writes बच for "batch" (#80). Only "बच <number>" names a batch; बच alone stays
+      // an unknown word, so it can never point a payment at a batch nobody named.
+      tokens.push("बैच");
+    } else tokens.push(words[i]!);
+  }
+  return tokens;
 }
 
 /** Chrome fuses "<number> या" into one word: "साथिया" (साथ या), "सातिया", "छेया". Split it back, so

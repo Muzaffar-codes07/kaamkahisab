@@ -33,13 +33,14 @@ const FIGURES = ["batchId", "pieces", "ratePaise", "receivedPaise", "rejectedCou
  * readback: no `kind`/`batchId` means a new batch; amends add `kind` (correct_rate |
  * add_payment | set_rejected) and `batchId`, and add_payment adds `deltaPaise`.
  * clarify_field: `field` is a ClarificationField, `reason` missing | ambiguous | invalid.
+ * Its optional `issueCode` receipt_above_gross carries the verified `grossPaise` total.
  * unreadable_record: `status` is missing | unreadable; `batchId` may be "" when unknown.
  * Spoken batch references are matched to saved IDs as ASCII digits ("batch teen" → "3").
  */
 export const REPLY_VALUE_KEYS: Readonly<Record<ReplyId, readonly string[]>> = {
   intro: [], replay_offer: [],
   readback: [...FIGURES, "kind", "deltaPaise"],
-  clarify_field: ["field", "reason"],
+  clarify_field: ["field", "reason", "issueCode", "grossPaise"],
   unsupported_rate_basis: ["basis"],
   incoming_or_handed_over: [], incoming_not_supported: [], not_understood: [],
   saved: FIGURES,

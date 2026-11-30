@@ -35,9 +35,30 @@ describe("parser: phone transcripts", () => {
     expect(result.kind === "draft" && result.fields.pieces !== undefined).toBe(false);
   });
 
-  // 30 Nov P21 retries: Chrome wrote बच for बैच; never guess a payment or its target.
-  it("बच for बैच does not create a payment draft, even with a batch selected", () => {
-    expect(parse("बच 3 में ₹50 और मिले", idle())).toEqual({ kind: "not_understood" });
-    expect(parse("बच 3 में ₹50 और मिले", idle("3"))).toEqual({ kind: "not_understood" });
+  // 30 Nov P21 retries: Chrome wrote बच for बैच (#80). बच counts as बैच only when a batch number
+  // follows it, so the batch is always named; on its own it is never read as a batch.
+  it.each([
+    ["बच 3 में ₹50 और मिले", "बैच 3 में ₹50 और मिले"],
+    ["बच तीन में पचास रुपये और मिले", "बैच तीन में पचास रुपये और मिले"],
+    ["बच तीन का रेट ₹7", "बैच तीन का रेट ₹7"],
+  ])("%s, with a batch number after बच, reads as बैच", (heard, meant) => {
+    const expected = parse(meant, idle());
+    expect(expected.kind).not.toBe("not_understood");
+    expect(parse(heard, idle())).toEqual(expected);
+    expect(parse(heard, idle("5"))).toEqual(parse(meant, idle("5")));
+  });
+  it("बच 3 names batch 3 for the payment", () => {
+    expect(parse("बच 3 में ₹50 और मिले", idle())).toMatchObject({ target: { kind: "spoken", reference: "3" } });
+  });
+  it.each([
+    ["बच में ₹50 और मिले", "में ₹50 और मिले"],
+    ["बच गया", "गया"],
+    ["₹50 बच में मिले", "₹50 में मिले"],
+  ])("%s, with no number after बच, never names a batch: बच changes nothing", (text, without) => {
+    for (const ctx of [idle(), idle("3")]) {
+      const result = parse(text, ctx);
+      expect(result).not.toMatchObject({ target: { kind: "spoken" } });
+      expect(result).toEqual(parse(without, ctx));
+    }
   });
 });

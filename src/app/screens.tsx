@@ -80,7 +80,8 @@ export function Heard({ view }: { readonly view: AppView }) {
   );
 }
 
-/** Captions show exactly what was spoken; a developer fallback is marked and never spoken. */
+/** Captions show exactly what was spoken; a developer fallback is marked and never spoken. The
+ * opening intro on an empty start (#78) is the one reply shown without being spoken. */
 export function Captions({ captions }: { readonly captions: readonly Caption[] }) {
   return (
     <section className="captions" aria-live="polite" aria-label="जवाब">
