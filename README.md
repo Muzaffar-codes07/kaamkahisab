@@ -17,6 +17,7 @@ Around that core flow:
 - **Proof she can send:** a selected batch has a written statement (pieces × rate, received, remaining) with **WhatsApp पर भेजें** and **कॉपी करें**.
 - **Backup she controls:** **हिसाब का बैकअप** saves every batch, with its history, to one file, and restores it on a new phone. Restore re-checks every record and never overwrites a different batch.
 - **On her home screen, even offline:** the app can be installed like an app (Chrome's "Add to Home screen" / "Install app") and opens without a network, showing her saved hisaab; the keypad works offline.
+- **Choosing a batch by voice:** when the app asks "कौन सा बैच?", she can say its number ("बैच दो", or just "दो") or "दूसरा" for the second batch in the list as shown. A number that matches no batch is asked again, never guessed.
 - **Hear and feel when it listens:** a short tone and vibration when the mic opens, and a tone when it closes.
 
 If a figure is missing or unclear, the app asks for that one figure and keeps the others. A typed keypad does the same job when speech isn't available; typed figures also need her read-back confirmation.
@@ -98,7 +99,6 @@ To show the save-outcome simulations (a save that fails before writing, or a los
 
 ## Known limits
 
-- **Choosing a batch by voice:** when the app asks "which batch?", saying only the number isn't understood yet. Tap the batch in the list instead.
 - **Per-dozen or per-hundred rates:** these aren't converted. The app says so and asks for the rate per piece.
 - **No automatic sync:** records live in the browser that saved them. Moving them is a backup file she makes and restores; a batch on the new phone with the same number as one in the file is kept, and the file's copy is skipped.
 - **Speech needs a network:** Chrome's recognition is an online service. Offline, the app opens and the keypad works.
