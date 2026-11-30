@@ -11,7 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node scripts/vitest.mjs run"
+    "test": "node scripts/vitest.mjs run",
+    "demo:seed": "node scripts/demo-seed.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

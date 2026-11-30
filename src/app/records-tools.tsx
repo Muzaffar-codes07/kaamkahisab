@@ -231,10 +231,10 @@ export function SampleHisaab({ view, actions }: { readonly view: AppView; readon
   if (!loaded && !empty) return note ? <p className="k-sub" role="status">{note}</p> : null;
   return <aside className="sample-card" aria-label={L("नमूना हिसाब", "Sample account")}>
     {loaded ? <>
-      <p><strong>{L("नमूना हिसाब भरा है", "A sample account is loaded")}</strong>: {L(`${view.sampleIds.length} बैच, 2 ठेकेदार, हर बैच पर "नमूना" लिखा है।`, `${view.sampleIds.length} batches, 2 contractors, each marked "Sample".`)}</p>
+      <p><strong>{L("नमूना हिसाब भरा है", "A sample account is loaded")}</strong>: {L(`6 हफ़्ते, ${view.sampleIds.length} बैच, 3 ठेकेदार और माल — हर बैच पर "नमूना" लिखा है।`, `6 weeks, ${view.sampleIds.length} batches, 3 contractors and stock — each batch marked "Sample".`)}</p>
       <button type="button" className="btn sec" onClick={() => setNote(sampleNote(actions.removeSample(), lang))}>{L("नमूना हटाएँ", "Remove sample")}</button>
     </> : <>
-      <p><strong>{L("पहली बार?", "First time?")}</strong> {L("3 बैच और 2 ठेकेदार का नमूना हिसाब भरकर देखिए कि ऐप क्या-क्या करता है। असली हिसाब से पहले एक बटन से हटा सकते हैं।", "Load a sample of 3 batches and 2 contractors to see what the app does. One button removes it before your real account.")}</p>
+      <p><strong>{L("पहली बार?", "First time?")}</strong> {L("6 हफ़्ते का नमूना हिसाब भरकर देखिए कि ऐप क्या-क्या करता है — 12 बैच, 3 ठेकेदार, पैसे, रिजेक्ट और माल। असली हिसाब से पहले एक बटन से हटा सकते हैं।", "Load six weeks of sample records to see everything the app does — 12 batches, 3 contractors, payments, rejects and stock. One button removes it before your real account.")}</p>
       <button type="button" className="btn pri" onClick={() => { const r = actions.loadSample(); setNote(r.status === "LOADED" ? null : sampleNote(r, lang)); }}>{L("नमूना हिसाब भरें", "Load sample")}</button>
     </>}
     {note ? <p role="status">{note}</p> : null}

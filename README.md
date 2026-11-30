@@ -71,6 +71,21 @@ gh workflow run pages.yml -R Tuhin-void/kaamkahisab --ref main
 
 If an admin turns Pages on for this repository (**Settings → Pages → Source: GitHub Actions**), the same workflow publishes to <https://muzaffar-codes07.github.io/kaamkahisab/>.
 
+## Demo data (for showcasing)
+
+Six weeks of a home worker's hisaab that shows every screen: 12 batches across 3 contractors (and one with no name), payments on later days, fully paid batches, an old due, rejected pieces, a rate correction, typed and spoken entries, and stock coming in and going out. Dates are relative to the day it's loaded, so "last 7 days" and the weekly chart are never empty. Every record is built with the store's own rules and checked by its decoder.
+
+**Anywhere the app runs (live link, Docker, dev server):** open it with `?demo` at the end, for example https://tuhin-void.github.io/kaamkahisab/?demo, and tap **"नमूना हिसाब भरें"** on an empty hisaab. Everything is marked **नमूना**, it never goes into a backup, and **"नमूना हटाएँ"** removes exactly the sample.
+
+**On any phone or browser, as real records:** generate a backup file and restore it.
+
+```sh
+npm ci                # once
+npm run demo:seed     # writes demo-data/kaamkahisab-demo-backup-YYYY-MM-DD.json
+```
+
+Copy the file to the phone (WhatsApp or USB), then open the app → **मदद** → **हिसाब का बैकअप** → **बैकअप फ़ाइल से वापस लाइए** and pick it. Run the script shortly before you show the app, so the dates are fresh. To clear the demo afterwards, clear the site's data in the browser.
+
 ## Speech and privacy
 
 - **Hearing:** the app uses the browser's own speech recognition, set to Hindi (`hi-IN`). Chrome only allows the microphone on `localhost` or HTTPS.
