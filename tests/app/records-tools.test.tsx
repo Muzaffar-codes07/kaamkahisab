@@ -1,6 +1,6 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { batchStatement, ContractorForm, contractorNote, contractorStatement, restoreMessage, shareStatement, ShareBatch } from "../../src/app/records-tools";
+import { batchStatement, ContractorForm, contractorNote, contractorStatement, restoreMessage, SampleHisaab, sampleNote, shareStatement, ShareBatch } from "../../src/app/records-tools";
 import type { AppView } from "../../src/app/runtime";
 import { makeRuntime } from "./fakes";
 import { P01, fakeDeps, savedBatch } from "../workflow/fakes";
@@ -144,5 +144,43 @@ describe("a contractor's full account", () => {
     expect(out.split("WhatsApp पर भेजें").length - 1).toBe(2); expect(out).toContain("KaamKaHisab · रमेश सेठ का हिसाब");
     const plain = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: {} }} actions={named} />);
     expect(plain).not.toContain("पूरा हिसाब");
+  });
+});
+
+describe("the demo's sample hisaab on screen", () => {
+  const batches = { status: "READABLE" as const, batches: [batch], unreadable: [] };
+  const empty = { status: "READABLE" as const, batches: [], unreadable: [] };
+  const sampleActions = { loadSample: vi.fn(() => ({ status: "LOADED", count: 3 }) as const), removeSample: vi.fn(() => ({ status: "REMOVED", count: 3 }) as const) };
+  it("an empty hisaab offers the sample; her own hisaab doesn't", () => {
+    expect(renderToString(<SampleHisaab view={view({ batches: empty })} actions={sampleActions} />)).toContain("नमूना हिसाब भरें");
+    expect(renderToString(<SampleHisaab view={view({ batches })} actions={sampleActions} />)).toBe("");
+  });
+  it("a loaded sample says so and offers one-tap removal", () => {
+    const out = renderToString(<SampleHisaab view={{ ...view({ batches }), sampleIds: ["3"] }} actions={sampleActions} />);
+    expect(out).toContain("नमूना हिसाब भरा है"); expect(out).toContain("नमूना हटाएँ");
+  });
+  it("every outcome reads plainly", () => {
+    expect(sampleNote({ status: "LOADED", count: 3 })).toContain("3 बैच");
+    expect(sampleNote({ status: "REMOVED", count: 3 })).toContain("कोई असली बैच नहीं बदला");
+    expect(sampleNote({ status: "NOT_EMPTY" })).toContain("असली बैच के साथ न मिले");
+  });
+  it("a sample batch's statements say नमूना, so they can't pass for a real record", () => {
+    expect(batchStatement(batch, "रमेश सेठ", true).split("\n")[0]).toMatch(/^KaamKaHisab · नमूना · बैच 3/);
+    expect(contractorStatement("रमेश सेठ", [batch], { 3: "रमेश सेठ" }, ["3"]).text).toMatch(/^KaamKaHisab · नमूना · रमेश सेठ का हिसाब/);
+    expect(contractorStatement("रमेश सेठ", [batch], { 3: "रमेश सेठ" }).text).not.toContain("नमूना");
+  });
+  it("the runtime loads the sample through the store and re-reads the batches", async () => {
+    const deps = fakeDeps(); let ids: string[] = [];
+    const { runtime } = makeRuntime({ workflowDeps: deps, store: {
+      apply: (change, options) => deps.store.apply(change, options?.simulate ?? "none"),
+      lookup: deps.store.lookup, listBatches: deps.store.listBatches, subscribeToExternalChanges: () => () => {},
+      readSampleIds: () => ids,
+      loadSample: () => { deps.store.seed(batch); ids = ["3"]; return { status: "LOADED", count: 1 }; },
+    } });
+    expect(runtime.actions.loadSample()).toEqual({ status: "LOADED", count: 1 }); await runtime.idle();
+    const list = runtime.view().batches;
+    expect(list?.status === "READABLE" && list.batches.map((b) => b.id)).toEqual(["3"]);
+    expect(runtime.view().sampleIds).toEqual(["3"]);
+    expect(runtime.actions.removeSample()).toEqual({ status: "UNAVAILABLE" }); // this store has no removal
   });
 });

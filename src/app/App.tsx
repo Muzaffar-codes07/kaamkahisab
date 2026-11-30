@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { AppActions, AppRuntime, AppView } from "./runtime";
 import { Captions, ConfirmControls, Heard, PrivacyNotice, StatusBanner, TalkButton } from "./screens";
 import { BatchActions, BatchList, Explanation, FigureSummary, Keypad, Readiness, Simulations } from "./panels";
-import { Backup, ShareBatch } from "./records-tools";
+import { Backup, SampleHisaab, ShareBatch } from "./records-tools";
 
 /** The save-outcome simulations are a testing aid: shown only when the address has ?demo. */
 function demoRequested(): boolean {
@@ -21,6 +21,7 @@ export function AppScreen({ view, actions, demo = false }: { readonly view: AppV
       <header>
         <h1>काम का हिसाब <span className="brand" lang="en">KaamKaHisab</span></h1>
       </header>
+      {demo ? <SampleHisaab view={view} actions={actions} /> : null}
       <StatusBanner view={view} />
       <Captions captions={view.captions} />
       <FigureSummary view={view} />

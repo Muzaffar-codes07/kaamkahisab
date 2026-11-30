@@ -12,7 +12,7 @@ const noop = () => {};
 const actions: AppActions = { pressTalk: noop, releaseTalk: noop, selectBatch: noop, typedFields: noop, setSimulation: noop,
   confirm: noop, cancel: noop, replay: noop, queryBalance: noop, explain: noop, retry: noop,
   exportBackup: () => ({ status: "UNAVAILABLE", reason: "test" }), importBackup: () => ({ status: "UNAVAILABLE", added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 }),
-  setContractor: () => "UNAVAILABLE" };
+  setContractor: () => "UNAVAILABLE", loadSample: () => ({ status: "UNAVAILABLE" }), removeSample: () => ({ status: "UNAVAILABLE" }) };
 const batch = savedBatch("3", { ...P01, rejectedCount: 0, source: "voice" });
 function view(patch: Partial<AppView> = {}): AppView { return { ...makeRuntime().runtime.view(), ...patch }; }
 function nodes(node: ReactNode): { type: unknown; props: Record<string, unknown> }[] {
@@ -213,6 +213,11 @@ describe("app panels: what each contractor owes", () => {
     expect(owedByContractor([a, b], {})).toEqual([]);
     const out = renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [a, b], unreadable: [] } })} actions={actions} />);
     expect(out).not.toContain("owed-by");
+  });
+  it("sample batches carry a नमूना badge and the total says it includes the sample", () => {
+    const v = view({ batches: { status: "READABLE", batches: [a, b], unreadable: [] }, sampleIds: ["1"] });
+    const out = renderToString(<BatchList view={v} actions={actions} />).replace(/<!--.*?-->/g, "");
+    expect(out.split("sample-badge").length - 1).toBe(1); expect(out).toContain("· नमूना हिसाब");
   });
   it("the list shows each batch's contractor and the split under the total", () => {
     const v = view({ batches: { status: "READABLE", batches: [a, b, c], unreadable: [] }, contractors: { 1: "सलमा बी", 3: "रमेश सेठ" } });

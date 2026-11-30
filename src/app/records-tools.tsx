@@ -15,11 +15,11 @@ function hindiDate(value: string): string {
 }
 
 /** The written statement she can send to the contractor or keep as proof. Figures only from the saved record. */
-export function batchStatement(batch: Batch, contractor?: string): string {
+export function batchStatement(batch: Batch, contractor?: string, sample = false): string {
   const remaining = remainingOf(batch);
   const gross = remaining === null ? null : batch.pieces * batch.ratePaise;
   const lines = [
-    `KaamKaHisab · बैच ${batch.id}${hindiDate(batch.createdAt) ? ` · ${hindiDate(batch.createdAt)}` : ""}`,
+    `KaamKaHisab · ${sample ? "नमूना · " : ""}बैच ${batch.id}${hindiDate(batch.createdAt) ? ` · ${hindiDate(batch.createdAt)}` : ""}`,
     ...(contractor ? [`ठेकेदार: ${contractor}`] : []),
     `${batch.pieces} पीस × ${formatPaise(batch.ratePaise)} = ${gross === null ? "—" : formatPaise(gross)}`,
     `मिले: ${formatPaise(batch.receivedPaise)}`,
@@ -40,7 +40,8 @@ function batchLine(batch: Batch): string {
 
 /** Every batch she gave this contractor's name, oldest first, and the total he still owes.
  * Figures only from the saved records; a batch that doesn't calculate is listed but never added. */
-export function contractorStatement(name: string, batches: readonly Batch[], contractors: Readonly<Record<string, string>>): { readonly text: string; readonly count: number; readonly owedPaise: number } {
+export function contractorStatement(name: string, batches: readonly Batch[], contractors: Readonly<Record<string, string>>,
+  sampleIds: readonly string[] = []): { readonly text: string; readonly count: number; readonly owedPaise: number } {
   const mine = batches.filter((b) => contractors[b.id] === name)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   let owedPaise = 0, counted = 0;
@@ -48,7 +49,8 @@ export function contractorStatement(name: string, batches: readonly Batch[], con
     const remaining = remainingOf(batch);
     if (remaining !== null) { owedPaise += remaining; counted += 1; }
   }
-  const lines = [`KaamKaHisab · ${name} का हिसाब`, ...mine.map(batchLine),
+  const sample = mine.some((b) => sampleIds.includes(b.id));
+  const lines = [`KaamKaHisab · ${sample ? "नमूना · " : ""}${name} का हिसाब`, ...mine.map(batchLine),
     `कुल बाकी: ${formatPaise(owedPaise)} (${counted} बैच)`];
   return { text: lines.join("\n"), count: mine.length, owedPaise };
 }
@@ -120,10 +122,11 @@ function ShareButtons({ text }: { readonly text: string }) {
 }
 
 /** The whole account with one contractor: proof she can send him in a dispute. */
-export function ContractorAccount({ name, batches, contractors }: {
+export function ContractorAccount({ name, batches, contractors, sampleIds = [] }: {
   readonly name: string; readonly batches: readonly Batch[]; readonly contractors: Readonly<Record<string, string>>;
+  readonly sampleIds?: readonly string[];
 }) {
-  const statement = contractorStatement(name, batches, contractors);
+  const statement = contractorStatement(name, batches, contractors, sampleIds);
   return <div className="contractor-account">
     <h3>{name} का पूरा हिसाब</h3>
     <p className="account-total"><span>{statement.count} बैच</span><strong>कुल बाकी {formatPaise(statement.owedPaise)}</strong></p>
@@ -138,14 +141,44 @@ export function ShareBatch({ view, actions }: { readonly view: AppView; readonly
   if (!batch || list?.status !== "READABLE") return null;
   const contractor = view.contractors[batch.id];
   const known = [...new Set(Object.values(view.contractors))].sort((a, b) => a.localeCompare(b, "hi"));
-  const text = batchStatement(batch, contractor);
+  const text = batchStatement(batch, contractor, view.sampleIds.includes(batch.id));
   return <section className="share-batch" aria-labelledby="share-heading">
     <h2 id="share-heading">बैच {batch.id} का हिसाब</h2>
     <ContractorField key={batch.id} batchId={batch.id} current={contractor} known={known} onSave={actions.setContractor} />
     <pre className="statement" lang="hi">{text}</pre>
     <ShareButtons text={text} />
-    {contractor ? <ContractorAccount name={contractor} batches={list.batches} contractors={view.contractors} /> : null}
+    {contractor ? <ContractorAccount name={contractor} batches={list.batches} contractors={view.contractors} sampleIds={view.sampleIds} /> : null}
   </section>;
+}
+
+/** What she reads after loading or removing the sample. */
+export function sampleNote(result: ReturnType<AppActions["loadSample"]>): string {
+  switch (result.status) {
+    case "LOADED": return `नमूना हिसाब भर गया: ${result.count} बैच, हर बैच पर "नमूना" लिखा है।`;
+    case "REMOVED": return "नमूना हिसाब हटा दिया। आपका कोई असली बैच नहीं बदला।";
+    case "ALREADY": return "नमूना हिसाब पहले से भरा है।";
+    case "NOT_EMPTY": return "नमूना सिर्फ़ खाली हिसाब में भरता है, ताकि असली बैच के साथ न मिले।";
+    case "NONE": return "कोई नमूना हिसाब नहीं है।";
+    default: return "नमूना हिसाब नहीं बदल सका।";
+  }
+}
+
+/** Demo link only: a first-time visitor fills an empty hisaab with the marked sample, or removes it. */
+export function SampleHisaab({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "loadSample" | "removeSample"> }) {
+  const [note, setNote] = useState<string | null>(null);
+  const list = view.batches, loaded = view.sampleIds.length > 0;
+  const empty = list?.status === "READABLE" && list.batches.length === 0 && list.unreadable.length === 0;
+  if (!loaded && !empty) return note ? <p className="sample-note" role="status">{note}</p> : null;
+  return <aside className="sample" aria-label="नमूना हिसाब">
+    {loaded ? <>
+      <p><strong>नमूना हिसाब भरा है</strong>: {view.sampleIds.length} बैच, 2 ठेकेदार, हर बैच पर "नमूना" लिखा है। कोई बैच चुनिए, "हिसाब समझाओ" दबाइए, या ठेकेदार का पूरा हिसाब भेजकर देखिए।</p>
+      <button type="button" onClick={() => setNote(sampleNote(actions.removeSample()))}>नमूना हटाएँ</button>
+    </> : <>
+      <p><strong>पहली बार?</strong> 3 बैच और 2 ठेकेदार का नमूना हिसाब भरकर देखिए कि ऐप क्या-क्या करता है। असली हिसाब से पहले एक बटन से हटा सकते हैं।</p>
+      <button type="button" onClick={() => { const result = actions.loadSample(); setNote(result.status === "LOADED" ? null : sampleNote(result)); }}>नमूना हिसाब भरें</button>
+    </>}
+    {note ? <p role="status">{note}</p> : null}
+  </aside>;
 }
 
 export function restoreMessage(summary: RestoreSummary): string {

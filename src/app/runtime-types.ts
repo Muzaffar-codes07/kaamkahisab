@@ -7,6 +7,7 @@ import type {
 } from "../contract";
 import type { BackupResult, RestoreSummary } from "../store/backup";
 import type { Contractors, SetContractorResult } from "../store/contractors";
+import type { SampleResult } from "../store/sample";
 import type { Cues } from "./cues";
 import type { ControllerModel, WorkflowDeps } from "../workflow";
 
@@ -25,6 +26,10 @@ export interface AppPorts {
     /** Optional: the contractor's name for each saved batch, kept beside it (see src/store/contractors.ts). */
     readonly readContractors?: () => Contractors;
     readonly setContractor?: (batchId: BatchId, name: string) => SetContractorResult;
+    /** Optional, for the demo link: a clearly marked sample hisaab (see src/store/sample.ts). */
+    readonly readSampleIds?: () => readonly string[];
+    readonly loadSample?: () => SampleResult;
+    readonly removeSample?: () => SampleResult;
   };
   readonly speech: SpeechAdapter;
   readonly workflowDeps?: WorkflowDeps;
@@ -65,6 +70,8 @@ export interface AppView {
   readonly lastError: string | null;
   /** Batch id → the contractor's name she gave it. Never part of a figure. */
   readonly contractors: Contractors;
+  /** Ids of the demo's sample batches, shown as "नमूना"; empty for her own hisaab. */
+  readonly sampleIds: readonly string[];
 }
 
 export interface AppRuntime {
@@ -97,4 +104,7 @@ export interface AppActions {
   readonly importBackup: (text: string) => RestoreSummary;
   /** Names who gave the work for one saved batch; an empty name removes it. */
   readonly setContractor: (batchId: BatchId, name: string) => SetContractorResult;
+  /** Demo link only: fills an empty hisaab with the marked sample, or removes exactly that sample. */
+  readonly loadSample: () => SampleResult;
+  readonly removeSample: () => SampleResult;
 }

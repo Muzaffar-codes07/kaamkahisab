@@ -236,6 +236,10 @@ input[aria-invalid="true"] { border-color: var(--bad-text); }
   border-radius: var(--radius);
 }
 .share-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sample { display: grid; gap: 8px; padding: 12px 14px; background: var(--warn-bg); color: var(--warn-text); border-radius: var(--radius); }
+.sample p { margin: 0; }
+.sample-note { margin: 0; color: var(--muted); }
+.sample-badge { margin-left: 6px; padding: 1px 8px; font-size: 0.8rem; font-weight: 600; background: var(--warn-bg); color: var(--warn-text); border-radius: 999px; }
 .contractor-account { display: grid; gap: 8px; margin-top: 8px; padding: 12px 14px; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--surface); }
 .contractor-account h3 { margin: 0; font-size: 1.05rem; }
 .contractor-account .account-total { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-variant-numeric: tabular-nums; }
