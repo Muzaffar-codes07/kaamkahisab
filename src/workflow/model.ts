@@ -1,6 +1,6 @@
 // Lane A workflow model and injected boundary dependencies.
 import type {
-  BatchId, CalculationResult, ClarificationField, DraftValues, ExplanationRow, IsoTimestamp,
+  Batch, BatchId, CalculationResult, ClarificationField, DraftValues, ExplanationRow, IsoTimestamp,
   ListBatchesResult, ParseResult, ReadBatchResult, ReplyId, WorkflowDraft, WorkflowEvent,
   WorkflowModel, WorkflowState, WorkflowTransition,
 } from "../contract";
@@ -10,7 +10,7 @@ import { listBatches, readBatch } from "../store";
 /** Outside reads and value sources. Tests inject honest fakes; the app uses defaultDeps. */
 export interface WorkflowDeps {
   readonly calculate: (draft: DraftValues) => CalculationResult;
-  readonly explain: (batch: import("../contract").Batch) => readonly ExplanationRow[];
+  readonly explain: (batch: Batch) => readonly ExplanationRow[];
   readonly readBatch: (batchId: BatchId) => ReadBatchResult;
   readonly listBatches: () => ListBatchesResult;
   readonly now: () => IsoTimestamp;
@@ -24,6 +24,7 @@ export const defaultDeps: WorkflowDeps = {
 };
 
 export type ListenPurpose = Extract<WorkflowEvent, { type: "listen" }>['purpose'];
+/** An intent that needs a saved batch; kept while the app asks which batch. */
 export type TargetIntent = Extract<ParseResult, { kind: "draft" | "add_payment" | "set_rejected" | "query" | "explain" }>;
 
 const FIGURES = ["batchId", "pieces", "ratePaise", "receivedPaise", "rejectedCount", "grossPaise", "remainingPaise"] as const;
@@ -53,18 +54,22 @@ export const REPLY_VALUE_KEYS: Readonly<Record<ReplyId, readonly string[]>> = {
   voice_unavailable: [], tts_unavailable: [],
 };
 
-/** Lane A extends the shared contract with its in-memory workflow fields. */
+/** The contract's WorkflowModel plus lane A's own in-memory fields. Still a WorkflowModel. */
 export interface ControllerModel extends WorkflowModel {
   readonly listenPurpose: ListenPurpose | null;
   readonly requestedField: ClarificationField | null;
+  /** The current recognition session and the final segment IDs already handled in it. */
   readonly heardSession: string | null;
   readonly heardSegmentIds: readonly number[];
+  /** Earlier sessions: any late final from one of them is stale and dropped. */
   readonly pastSessions: readonly string[];
   readonly cancelRequested: boolean;
   readonly suspended: boolean;
+  /** No lookup snapshot can settle a write that has not returned yet. */
   readonly applyInFlight: boolean;
   readonly lookupInFlight: boolean;
   readonly storageRefreshPending: boolean;
+  /** The intent waiting for her to say or select which batch. */
   readonly awaitingBatch: TargetIntent | null;
 }
 
