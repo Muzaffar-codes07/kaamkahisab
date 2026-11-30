@@ -199,8 +199,13 @@ export function classify(raw: readonly Segment[], receiptAsked: boolean): Classi
       } else {
         const aur = own.indexOf("AUR");
         const got = own.indexOf("GOT");
+        const per = own.indexOf("PER"), piece = own.indexOf("PIECE");
+        // "छह रुपये हर पीस, <unheard> रुपये मिले": "har piece" before "mile" makes this number the
+        // rate. That "mile" belongs to an amount that wasn't heard, so the receipt is asked for,
+        // never filled with the rate.
+        if (per >= 0 && piece > per && got > piece) role = "ratePaise";
         // "pachaas rupaye aur mile", or "aur pachaas rupaye mile".
-        if ((aur >= 0 && got > aur) || (got >= 0 && prev[prev.length - 1] === "AUR")) role = "delta";
+        else if ((aur >= 0 && got > aur) || (got >= 0 && prev[prev.length - 1] === "AUR")) role = "delta";
         else if (got >= 0) role = "receivedPaise";
         else if ((has(own, "PER") && has(own, "PIECE")) || has(own, "WALE") || rateBefore(prev)) role = "ratePaise";
         else role = "bareMoney";

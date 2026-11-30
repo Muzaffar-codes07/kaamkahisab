@@ -27,6 +27,8 @@ const DEVANAGARI_VARIANTS: Readonly<Record<string, number>> = {
   // The 91–99 "-बे" spellings are as common as "-वे".
   "इक्यानबे": 91, "बानबे": 92, "तिरानबे": 93, "चौरानबे": 94, "पचानबे": 95, "छियानबे": 96, "सत्तानबे": 97, "अट्ठानबे": 98,
   "निन्यानबे": 99,
+  // Short-vowel spellings of the same words (#28): never a different word, so never a guessed value.
+  "चालिस": 40, "पचीस": 25, "बाइस": 22, "तेइस": 23, "चौबिस": 24,
 };
 
 /** More Roman spellings with doubled vowels, as people actually type and say them. */
