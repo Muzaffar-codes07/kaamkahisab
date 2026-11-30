@@ -42,7 +42,7 @@ export function sameOperation(a: FrozenChange, b: FrozenChange): boolean {
   );
 }
 
-function batchValues({ pieces, rejectedCount, ratePaise, receivedPaise, source }: BatchValues): BatchValues {
+export function batchValues({ pieces, rejectedCount, ratePaise, receivedPaise, source }: BatchValues): BatchValues {
   return { pieces, rejectedCount, ratePaise, receivedPaise, source };
 }
 

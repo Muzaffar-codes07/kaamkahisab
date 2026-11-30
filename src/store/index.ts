@@ -190,7 +190,7 @@ export { readContractors, setContractor, type Contractors, type SetContractorRes
 export { readSampleIds, removeSample, type SampleResult } from "./sample";
 export { addStock, listStock, restoreStock, type AddStockResult, type StockRecord } from "./stock";
 
-/** The demo link's sample hisaab, written through the same verified apply as every batch. */
+/** The demo link's sample hisaab: the full showcase, each record written, read back and checked. */
 export function loadSample(now: Date = new Date()): SampleResult {
-  return loadSampleWith(apply, now);
+  return loadSampleWith(now);
 }

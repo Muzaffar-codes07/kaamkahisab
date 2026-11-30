@@ -4,6 +4,7 @@ import type { Batch } from "../contract";
 import { cleanContractorName, readContractors, setContractor } from "./contractors";
 import { decodeBatch, isId } from "./records";
 import { readSampleIds } from "./sample";
+import { SHOWCASE_OP_PREFIX } from "./showcase";
 import { listStock, restoreStock } from "./stock";
 
 const batchPrefix = "kkh.batch.";
@@ -78,7 +79,7 @@ export function exportBackup(now: Date = new Date()): BackupResult {
   const names = readContractors(), contractors: Record<string, string> = {};
   for (const batch of batches) if (names[batch.id]) contractors[batch.id] = names[batch.id]!;
   // Stock (pieces that came in) goes along, optional in version 1 like the names.
-  const stock = listStock();
+  const stock = sample.size ? listStock().filter((r) => !r.opId.startsWith(SHOWCASE_OP_PREFIX)) : listStock();
   const json = JSON.stringify({ format: FORMAT, version: 1, exportedAt: now.toISOString(), batches,
     ...(Object.keys(contractors).length ? { contractors } : {}), ...(stock.length ? { stock } : {}) });
   return { status: "OK", json, count: batches.length, skipped };
