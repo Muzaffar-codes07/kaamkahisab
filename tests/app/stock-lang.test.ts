@@ -123,3 +123,35 @@ function baseStore(ctx: ReturnType<typeof makeRuntime>) {
     lookup: deps.store.lookup, listBatches: deps.store.listBatches, subscribeToExternalChanges: () => () => {},
   };
 }
+
+describe("summary questions by voice, and the side records staying live", () => {
+  const notUnderstood = (w: string, c: ParseContext): ParseResult => (/maal|hafte/.test(w) ? { kind: "not_understood" } : fakeParse(w, c));
+  it("'माल कितना बचा है?' and 'इस हफ़्ते कितना कमाया?' are answered from the saved records", async () => {
+    const s = stockPorts(), base = makeRuntime();
+    s.addStock(60, "typed", "op-1");
+    const { runtime, speech } = makeRuntime({ parse: notUnderstood, store: { ...baseStore(base), listStock: s.listStock, addStock: s.addStock } });
+    runtime.dispatch(heard("maal kitna bacha hai", 0, "q1")); await runtime.idle();
+    expect(runtime.view().notice?.text).toContain("60 पीस माल"); expect(speech.spoken.at(-1)).toContain("60 पीस माल");
+    runtime.dispatch(heard("is hafte kitna kamaaya", 0, "q2")); await runtime.idle();
+    expect(runtime.view().notice?.head).toBe("पिछले 7 दिन");
+  });
+  it("a sentence the money parser understood is never taken as a summary question", async () => {
+    const { runtime } = makeRuntime({ parse: (w, c) => (w === "maal kitna bacha hai" ? { kind: "cancel" } : fakeParse(w, c)) });
+    runtime.dispatch(heard("maal kitna bacha hai", 0, "q3")); await runtime.idle();
+    expect(runtime.view().notice).toBeNull();
+  });
+  it("a change of names or stock in another tab is read again", () => {
+    let fire = () => {}; let names: Record<string, string> = {};
+    const base = makeRuntime();
+    const { runtime } = makeRuntime({ store: { ...baseStore(base), readContractors: () => names, subscribeToSideChanges: (l: () => void) => { fire = l; return () => {}; } } });
+    names = { 1: "रमेश सेठ" }; fire();
+    expect(runtime.view().contractors).toEqual({ 1: "रमेश सेठ" });
+  });
+  it("'ठीक है' clears a voice error she has seen", () => {
+    const { runtime, speech } = makeRuntime();
+    speech.onEvent({ type: "error", message: "Recognition: not-allowed" });
+    expect(runtime.view().lastError).toContain("not-allowed");
+    runtime.actions.clearError();
+    expect(runtime.view().lastError).toBeNull();
+  });
+});

@@ -1,7 +1,8 @@
 // Lane A shared UI pieces for the final design: icons, money and date text, and the हिं / EN
 // language (screen text). Pure helpers plus one React context; no workflow logic here.
-import { createContext, useContext } from "react";
-import type { Lang } from "./runtime-types";
+import { createContext, useContext, type KeyboardEvent, type PointerEvent } from "react";
+import { formatPaise } from "./keypad";
+import type { AppActions, Lang } from "./runtime-types";
 
 const I: Readonly<Record<string, string>> = {
   mic: '<path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
@@ -31,11 +32,33 @@ export function Ic({ n, s = 24 }: { readonly n: keyof typeof I | string; readonl
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: I[n] ?? "" }} />;
 }
 
-/** ₹1,200 · ₹6.50 · −₹40 — the design's R(). Missing or unsafe figures show "—", never a guess. */
+/** ₹1,200 · ₹6.50 · −₹40 — the design's R(), on the app's one exact formatter (no floating point).
+ * Missing or unsafe figures show "—", never a guess. */
 export function R(p: number | null | undefined): string {
-  if (typeof p !== "number" || !Number.isSafeInteger(p)) return "—";
-  const a = Math.abs(p);
-  return `${p < 0 ? "−" : ""}₹${a % 100 ? (a / 100).toFixed(2) : (a / 100).toLocaleString("en-IN")}`;
+  return formatPaise(p);
+}
+
+/**
+ * Push-to-talk: hold to speak, let go to stop. Pointer (mouse, touch, pen) and keyboard (hold
+ * Space or Enter). Losing the pointer or focus always stops listening, so the mic can never stay
+ * open. `onStart` runs just before listening starts (for example, choosing the batch to update).
+ */
+export function pttProps(actions: Pick<AppActions, "pressTalk" | "releaseTalk">, onStart?: () => void) {
+  const start = () => { onStart?.(); actions.pressTalk(); };
+  const stop = () => actions.releaseTalk();
+  const isTalkKey = (e: KeyboardEvent) => e.key === " " || e.key === "Enter";
+  return {
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return; // primary button or touch only
+      e.preventDefault();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      start();
+    },
+    onPointerUp: stop, onPointerCancel: stop, onLostPointerCapture: stop, onBlur: stop,
+    onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(), // a long press must not open a menu
+    onKeyDown: (e: KeyboardEvent) => { if (!isTalkKey(e)) return; e.preventDefault(); if (!e.repeat) start(); },
+    onKeyUp: (e: KeyboardEvent) => { if (!isTalkKey(e)) return; e.preventDefault(); stop(); },
+  };
 }
 
 export const LangContext = createContext<Lang>("hi");

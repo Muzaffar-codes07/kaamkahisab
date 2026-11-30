@@ -7,7 +7,7 @@ import { owedByContractor, totalOwed } from "./panels";
 import { Receipt } from "./receipt";
 import { Backup, SampleHisaab, ShareBatch } from "./records-tools";
 import type { AppActions, AppView } from "./runtime-types";
-import { Ic, R, addDays, dateLine, dayKey, daysBetween, dl, greet, monthName, useL } from "./ui-kit";
+import { Ic, R, dateLine, dayKey, daysBetween, dl, greet, monthName, pttProps, useL } from "./ui-kit";
 import { phSub, phText } from "./voice-panel";
 
 export type Screen = "today" | "money" | "work" | "detail" | "stock" | "help";
@@ -95,7 +95,7 @@ export function HomeExtras(p: ScreenProps & { readonly openKeypad: () => void })
   const bs = batchesOf(p.view), w = lastDays(bs, today()), total = totalOwed(bs), dn = dueBatches(bs).length, st = stockStats(bs, p.view.stockRecords);
   const last = [...bs].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
   return <>
-    <p className="orbhint">{L("गोला या नीचे माइक दबाकर बोलिए", "Tap the sphere or the mic below to speak")}</p>
+    <p className="orbhint">{L("गोला या नीचे माइक दबाए रखकर बोलिए, फिर छोड़िए", "Hold the sphere or the mic below, speak, then let go")}</p>
     <div style={{ textAlign: "center" }}><button type="button" className="kbtn" onClick={p.openKeypad}><Ic n="key" s={20} />{L("कीपैड से लिखें", "Type with keypad")}</button></div>
     {p.demo ? <div style={{ marginTop: 16 }}><SampleHisaab view={p.view} actions={p.actions} /></div> : null}
     <div className="card stats" style={{ "--n": 3, marginTop: 18, textAlign: "left" } as CSSProperties}>
@@ -178,7 +178,7 @@ function Detail({ b, ...p }: ScreenProps & { readonly b: Batch }) {
     <Receipt v={b} title={L(`बैच ${b.id}`, `Batch ${b.id}`)} chip="saved" date={dl(dayKey(b.createdAt), lang)} typed={b.source === "typed"} sample={p.view.sampleIds.includes(b.id)} />
     <div className="qa"><button type="button" className="btn sec" onClick={hear}><Ic n="spk" s={20} />{L("सुनें", "Hear")}</button>
       <button type="button" className="btn sec" onClick={() => { p.actions.selectBatch(b.id); p.actions.explain(); }}><Ic n="calc" s={20} />{L("समझाओ", "Explain")}</button>
-      <button type="button" className="btn pri" onClick={() => { p.actions.selectBatch(b.id); p.actions.pressTalk(); }}><Ic n="mic" s={20} />{L("इसमें बोलें", "Update by voice")}</button></div>
+      <button type="button" className="btn pri ptt" {...pttProps(p.actions, () => p.actions.selectBatch(b.id))} aria-label={L("इसमें बोलें — दबाए रखकर बोलिए", "Update by voice — hold and speak")}><Ic n="mic" s={20} />{p.view.listening ? L("बोलिए…", "Speak…") : L("इसमें बोलें", "Update by voice")}</button></div>
     <div className="sec-h"><h2>{L("बदलाव", "Changes")}</h2></div>
     <div className="lc">{changesOf(b).map((c, i) => <div className="hist" key={i}><span>{hist[c.kind]!(c.value)}</span><span>{dl(c.day, lang)}</span></div>)}</div>
     <ShareBatch view={p.view} actions={p.actions} batch={b} />
@@ -227,7 +227,7 @@ function Stock(p: ScreenProps) {
       <div className="card stats" style={{ "--n": 2, marginTop: 12 } as CSSProperties}><div><span className="l">{L("आए", "Came in")}</span><span className="v num">{st.inPcs}</span><span className="s">{L("पीस", "pieces")}</span></div>
         <div><span className="l">{L("दिए", "Handed over")}</span><span className="v num">{st.outPcs}</span><span className="s">{L("पीस", "pieces")}</span></div></div>
       <div className="qa"><button type="button" className="btn pri" onClick={p.openStockKeypad}><Ic n="down" s={20} />{L("माल आया", "Stock came in")}</button>
-        <button type="button" className="btn sec" onClick={() => p.actions.pressTalk()}><Ic n="up" s={20} />{L("काम दिया", "Work given")}</button></div>
+        <button type="button" className="btn sec ptt" {...pttProps(p.actions)} aria-label={L("काम दिया — दबाए रखकर बोलिए", "Work given — hold and speak")}><Ic n="up" s={20} />{L("काम दिया", "Work given")}</button></div>
       {st.left < 0 ? <div className="note"><span><Ic n="rej" s={20} /></span><p>{L(`दिए गए पीस आए हुए से ${-st.left} ज़्यादा हैं। क्या कोई माल लिखना रह गया?`, `You handed over ${-st.left} more pieces than came in. Did you miss recording some stock?`)}</p></div> : null}
       <p className="hint">{L("माल का हिसाब पैसों से अलग है। आए हुए पीस से कमाई नहीं जुड़ती।", "Stock is kept separate from money. Incoming pieces add no earnings.")}</p></div>
     <div><div className="sec-h" style={{ marginTop: 0 }}><h2>{L("आना-जाना", "In and out")}</h2></div><div className="lc">
@@ -238,7 +238,7 @@ function Stock(p: ScreenProps) {
 
 function Help(p: ScreenProps) {
   const { lang, L } = useL();
-  const ex = ["create", "corr7", "haan", "pay3", "aaye", "total"];
+  const ex = ["create", "corr7", "haan", "pay3", "aaye", "weekq"]; // the design's list; every one of them works
   return <>
     <div className="whead">{p.desk ? null : <button type="button" className="ibtn b" aria-label={L("वापस", "Back")} onClick={() => p.go("today")}><Ic n="back" /></button>}<h1>{L("मदद और सेटिंग", "Help & settings")}</h1></div>
     <div className="grid2"><div>
@@ -276,4 +276,3 @@ export function Sidebar({ screen, go, langToggle }: { readonly screen: Screen; r
       <p className="snote">{L("हिसाब सिर्फ़ इसी डिवाइस पर रहता है। फ़ोन बदलने के लिए मदद में बैकअप बनाइए।", "Records stay on this device only. Make a backup in Help to move phones.")}</p></div>
   </aside>;
 }
-export { addDays };

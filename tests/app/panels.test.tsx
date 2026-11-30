@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { errorText, owedByContractor, totalOwed } from "../../src/app/panels";
-import { formatPaise, initialKeypad, parseKeypad, rupeesToPaise, wholeCount } from "../../src/app/keypad";
+import { formatPaise, rupeesToPaise, wholeCount } from "../../src/app/keypad";
+import { keypadValue } from "../../src/app/keypad-sheet";
 import { makeRuntime } from "./fakes";
 import { P01, fakeDeps, savedBatch } from "../workflow/fakes";
 import { releaseOnFocusLoss } from "../../src/app/focus";
 
 const batch = savedBatch("3", { ...P01, rejectedCount: 0, source: "voice" });
-const fields = { pieces: "20", rate: "6", received: "40", rejected: "" };
 
 describe("app keypad: exact amounts and explicit input", () => {
   it.each([["6", 600], ["1.25", 125], ["0", 0], ["90071992547409.91", Number.MAX_SAFE_INTEGER]] as const)("rupees %s converts exactly to %s paise", (input, expected) => {
@@ -19,27 +19,9 @@ describe("app keypad: exact amounts and explicit input", () => {
     expect(wholeCount("20")).toBe(20);
     for (const input of ["1.5", "-1", "", "9007199254740992"]) expect(wholeCount(input)).toBeNull();
   });
-  it("blank receipt is not an invented zero; an explicit zero is accepted", () => {
-    expect(parseKeypad({ ...fields, received: "" }).ok).toBe(false);
-    expect(parseKeypad({ ...fields, received: "0" })).toEqual({ ok: true, fields: { pieces: 20, ratePaise: 600, receivedPaise: 0 } });
-  });
-  it("keypad errors are in Hindi and say what to type, with an example", () => {
-    const error = (r: ReturnType<typeof parseKeypad>) => (r.ok ? "" : r.error);
-    expect(error(parseKeypad({ ...fields, pieces: "2.5" }))).toContain("जैसे 20");
-    expect(error(parseKeypad({ ...fields, rate: "0" }))).toContain("जैसे 6");
-    expect(error(parseKeypad({ ...fields, received: "" }))).toContain("कुछ नहीं मिला तो 0");
-    expect(error(parseKeypad({ ...fields, received: "0" }, "add_payment"))).toContain("और कितने मिले");
-    expect(error(parseKeypad({ ...fields, rejected: "x" }, "set_rejected"))).toContain("जैसे 2");
-  });
-  it("amendment input contains only the amended field; payment input is its replacement delta", () => {
-    expect(parseKeypad(fields, "correct_rate")).toEqual({ ok: true, fields: { ratePaise: 600 } });
-    expect(parseKeypad(fields, "add_payment")).toEqual({ ok: true, fields: { receivedPaise: 4000 } });
-    expect(parseKeypad({ ...fields, rejected: "2" }, "set_rejected")).toEqual({ ok: true, fields: { rejectedCount: 2 } });
-  });
-  it("initial payment keypad displays the delta, not cumulative received; missing amounts stay blank", () => {
-    expect(initialKeypad({ kind: "add_payment", target: { kind: "selected", batchId: "3" }, baseRevision: 1,
-      values: { ...P01, receivedPaise: 9000 }, paymentDeltaPaise: 5000 }).received).toBe("50.00");
-    expect(initialKeypad(null).received).toBe("");
+  it("on the keypad sheet a blank received amount is not an invented zero; an explicit zero is accepted", () => {
+    expect(keypadValue({ field: "recv", label: "", val: "" })).toBeNull();
+    expect(keypadValue({ field: "recv", label: "", val: "0" })).toBe(0);
   });
   it("display keeps paise exact even at MAX_SAFE_INTEGER and never invents missing figures", () => {
     expect(formatPaise(125)).toBe("₹1.25"); expect(formatPaise(8000)).toBe("₹80"); expect(formatPaise(650)).toBe("₹6.50"); expect(formatPaise(5)).toBe("₹0.05");

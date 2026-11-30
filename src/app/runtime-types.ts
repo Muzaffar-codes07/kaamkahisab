@@ -34,6 +34,8 @@ export interface AppPorts {
     /** Optional: stock (माल), pieces that came in, kept apart from money (see src/store/stock.ts). */
     readonly listStock?: () => readonly StockRecord[];
     readonly addStock?: (pieces: number, source: "voice" | "typed", opId: string) => AddStockResult;
+    /** Optional: names, sample ids or stock changed in another tab (batches have their own listener). */
+    readonly subscribeToSideChanges?: (listener: () => void) => Unsubscribe;
   };
   /** Optional English replies and voices for the English screen language. Recognition stays hi-IN. */
   readonly formatReplyEn?: (replyId: ReplyId, values: ReplyValues) => string;
@@ -130,6 +132,8 @@ export interface AppActions {
   readonly loadSample: () => SampleResult;
   readonly removeSample: () => SampleResult;
   readonly setLang: (lang: Lang) => void;
+  /** Clears the last voice error once she has seen it. */
+  readonly clearError: () => void;
   /** Reads a screen's summary aloud and shows it in the voice panel. */
   readonly announce: (head: string, text: string) => void;
   readonly clearNotice: () => void;

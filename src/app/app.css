@@ -297,4 +297,9 @@ details.fold summary{cursor:pointer;font-weight:600;font-size:15px;min-height:40
 .privacy{font-size:13px;line-height:1.5;color:var(--ink3);margin:12px 2px 0}
 .banner details{margin-top:4px;font-size:13px}
 .banner code{font-size:12px;word-break:break-word}
-.heardnothing{font-size:14px;color:var(--dr);text-align:center;margin:6px 0 0}
+/* push-to-talk buttons: holding must not select text, scroll, zoom or open the long-press menu */
+.ptt{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+details.sim summary{cursor:pointer;list-style:none}
+details.sim summary::-webkit-details-marker{display:none}
+details.sim summary::before{content:"▸ ";color:var(--ink3)}
+details.sim[open] summary::before{content:"▾ "}

@@ -76,3 +76,26 @@ export function addStock(pieces: number, source: "voice" | "typed", opId: string
     return { status: "UNAVAILABLE", reason: "Browser storage could not be written." };
   }
 }
+
+/** Restores stock records from a backup: each valid record whose operation is not here yet is
+ * written with its own date (never twice, never over another record). Returns how many came back. */
+export function restoreStock(values: unknown): number {
+  const storage = browserStorage();
+  if (!storage || !Array.isArray(values)) return 0;
+  let restored = 0;
+  try {
+    const here = new Set(listStock().map((r) => r.opId));
+    for (const value of values.slice(0, 10_000)) {
+      if (typeof value !== "object" || value === null) continue;
+      const v = value as Record<string, unknown>;
+      const record = decode(JSON.stringify({ ...v, id: "0" }), "0");
+      if (!record || here.has(record.opId)) continue;
+      let max = 0;
+      for (let i = 0, n = storage.length; i < n; i += 1) { const key = storage.key(i); if (key?.startsWith(prefix)) max = Math.max(max, Number(key.slice(prefix.length)) || 0); }
+      const id = String(max + 1), serialized = JSON.stringify({ ...record, id });
+      storage.setItem(prefix + id, serialized);
+      if (storage.getItem(prefix + id) === serialized) { restored += 1; here.add(record.opId); }
+    }
+  } catch { /* what was written so far stays, each one read back */ }
+  return restored;
+}

@@ -8,7 +8,7 @@ import { errorText } from "./panels";
 import { OrbCanvas, type OrbMode } from "./orb";
 import { Receipt, StockCard, type ChipStatus, type RowKey } from "./receipt";
 import type { AppActions, AppView } from "./runtime-types";
-import { Ic, R, dateLine, dl, dayKey, greet, useL } from "./ui-kit";
+import { Ic, R, dateLine, dl, dayKey, greet, pttProps, useL } from "./ui-kit";
 
 export type Wf = WorkflowState | "MICDENIED";
 /** Same rule as the runtime: no listening while the app speaks or a save is unresolved. */
@@ -37,18 +37,21 @@ const PH: Readonly<Record<string, readonly [string, string, string, string]>> = 
   query: ["इस बैच का कितना बाकी है?", "Is batch ka kitna baaki hai?", "सवाल", "How much is due on this batch?"],
   pay3: ["बैच तीन में पचास रुपये और मिले", "Batch teen mein pachaas rupaye aur mile", "पैसे जोड़ें", "₹50 more received on batch 3"],
   rej: ["दो पीस रिजेक्ट हुए", "Do piece reject hue", "रिजेक्ट", "2 pieces rejected"],
+  weekq: ["इस हफ़्ते कितना कमाया?", "Is hafte kitna kamaaya?", "हिसाब", "How much this week?"],
+  stockq: ["माल कितना बचा है?", "Maal kitna bacha hai?", "माल", "How much stock is left?"],
   kuchnahi: ["कुछ नहीं", "Kuch nahi", "", "Nothing"], recv40: ["चालीस रुपये मिले", "Chaalis rupaye mile", "", "₹40 received"],
   chheyasaat: ["छह या सात", "Chhe ya saat", "", "Six or seven"], dedh: ["डेढ़ रुपया", "Dedh rupaya", "", "₹1.50"], saat: ["सात रुपये", "Saat rupaye", "", "₹7"],
   haan: ["हाँ, सही है", "Haan, sahi hai", "", "Yes, correct"], corr7: ["छह नहीं, सात रुपये", "Chhe nahi, saat rupaye", "", "Not 6, ₹7"], rehne: ["रहने दो", "Rehne do", "", "Leave it"],
 };
 export const phText = (id: string, lang: string) => (lang === "en" ? PH[id]![1] : PH[id]![0]);
 export const phSub = (id: string, lang: string) => (lang === "en" ? PH[id]![3] : PH[id]![2]);
+/** The design's demo sentences for the moment she is in (the ?demo stand-in for speaking). */
 function phrases(view: AppView, wf: Wf): string[] {
   const f = view.model.requestedField;
   if (f === "receivedPaise") return ["kuchnahi", "recv40"];
   if (f === "ratePaise") return ["chheyasaat", "dedh", "saat"];
-  if (view.model.draft && view.model.confirmationRevision !== null) return ["haan", "corr7", "rehne"];
-  return wf === "LISTENING" ? ["create", "missing", "aaye", "total", "query", "pay3", "rej"] : [];
+  if (wf === "AWAITING_CONFIRM") return ["haan", "corr7", "rehne"];
+  return wf === "IDLE" ? ["create", "missing", "aaye", "weekq", "stockq", "total", "query", "pay3", "rej"] : [];
 }
 
 export interface PanelProps {
@@ -63,6 +66,7 @@ export interface PanelProps {
   /** Captions of a turn she dismissed with "ठीक है" are not shown again. */
   readonly dismissed: boolean;
   readonly openKeypad: (edit?: "pieces" | "rate" | "recv") => void;
+  readonly openStockKeypad: () => void;
   readonly go: (screen: string) => void;
   readonly done: () => void;
   readonly close: () => void;
@@ -107,7 +111,7 @@ export function VoicePanel(p: PanelProps) {
     ? batches.find((b) => b.id === String(last.values.batchId ?? "")) : undefined;
   const [head, cap] = ((): [string, string] => {
     if (view.interim) return [L("सुन रहे हैं…", "Listening…"), view.interim];
-    if (wf === "LISTENING") return [L("सुन रहे हैं…", "Listening…"), L("बोलिए, फिर रोकें दबाइए", "Speak, then press stop")];
+    if (wf === "LISTENING") return [L("सुन रहे हैं…", "Listening…"), L("बोलिए, फिर बटन छोड़िए", "Speak, then let go")];
     if (wf === "READBACK") return [L("पढ़कर सुना रहे हैं", "Reading it back"), stock ? "" : last?.text ?? ""];
     if (wf === "AWAITING_CONFIRM") return [L("सही है?", "Is this right?"), L("“हाँ” बोलें, या जो गलत है वो बताएँ", "Say “haan”, or say what is wrong")];
     if (wf === "SAVING") return [L("सेव हो रहा है…", "Saving…"), L("रुकिए, जाँच रहे हैं", "Please wait, checking")];
@@ -129,7 +133,7 @@ export function VoicePanel(p: PanelProps) {
     if (last?.replyId === "cancelled") return [L("कुछ सेव नहीं हुआ", "Nothing was saved"), L("ड्राफ्ट छोड़ दिया", "Draft discarded")];
     if (last?.replyId === "total_owed") return [L("कुल बाकी", "Total due"), last.text];
     if (last) return [last.text, ""];
-    if (view.heardNothing) return [L("कुछ सुनाई नहीं दिया", "Nothing was heard"), L("फिर से बोलें, या कीपैड इस्तेमाल करें", "Speak again, or use the keypad")];
+    if (view.heardNothing) return [L("कुछ सुनाई नहीं दिया", "Nothing was heard"), L("बटन दबाए रखिए, बोलिए, फिर छोड़िए — या कीपैड से लिखिए", "Hold the button, speak, then let go — or use the keypad")];
     return [greet(new Date(), lang), L("आज कौनसा काम दिया?", "What work did you hand over today?")];
   })();
   const atHome = wf === "IDLE" && !last && !view.notice && !view.heardNothing && !view.interim;
@@ -138,7 +142,7 @@ export function VoicePanel(p: PanelProps) {
 
   const busy = micBlocked(view);
   const listening = view.listening;
-  const mic = () => (listening ? actions.releaseTalk() : busy ? undefined : actions.pressTalk());
+  const ptt = pttProps(actions);
   const drafty = !!draft && (wf === "DRAFT" || wf === "AWAITING_CONFIRM" || wf === "SAVE_FAILED");
   const helpB = <button type="button" className="ibtn b" aria-label={L("मदद और सेटिंग", "Help & settings")} onClick={() => p.go("help")}><Ic n="help" /></button>;
   const top = !desk && (drafty || (stock && wf !== "SAVED"))
@@ -177,7 +181,7 @@ export function VoicePanel(p: PanelProps) {
   } else if (infoBatch) {
     card = <Receipt v={infoBatch} cls="saved" chip="saved" title={L(`बैच ${infoBatch.id}`, `Batch ${infoBatch.id}`)} date={dayOf(infoBatch)}
       typed={infoBatch.source === "typed"} sample={view.sampleIds.includes(infoBatch.id)} />;
-  } else if (atHome) card = desk ? <><p className="orbhint">{L("गोला या माइक दबाकर बोलिए", "Tap the sphere or the mic to speak")}</p>
+  } else if (atHome) card = desk ? <><p className="orbhint">{L("गोला या माइक दबाए रखकर बोलिए, फिर छोड़िए", "Hold the sphere or the mic, speak, then let go")}</p>
     <div className="card pad" style={{ marginTop: 18, textAlign: "left" }}><div className="k-lbl">{L("ऐसे बोलें", "Try saying")}</div><div style={{ marginTop: 4, fontSize: 16 }}>“{phText("create", lang)}”</div></div></> : p.home;
 
   // Buttons under the card.
@@ -188,7 +192,8 @@ export function VoicePanel(p: PanelProps) {
     {!stock && draft?.kind === "create" ? <p className="orbhint" style={{ marginTop: 10 }}>{L("कोई लाइन गलत है? उसे छूकर बदलें, या “बदलना है” दबाकर बोलें।", "A line is wrong? Tap it to fix, or press “Change” and say it.")}</p> : null}
     <div className="cta stick">
       <button type="button" className="btn pri" disabled={!confirmReady} onClick={() => (stock ? actions.confirmStock() : actions.confirm())}>{L("हाँ, सही है", "Yes, correct")}</button>
-      <button type="button" className="btn sec" disabled={busy} onClick={() => (stock ? (actions.cancelStock(), p.openKeypad()) : actions.pressTalk())}>{L("बदलना है", "Change")}</button>
+      {stock ? <button type="button" className="btn sec" onClick={() => { actions.cancelStock(); p.openStockKeypad(); }}>{L("बदलना है", "Change")}</button>
+        : <button type="button" className="btn sec ptt" disabled={busy && !listening} {...pttProps(actions)} aria-label={L("बदलना है — दबाए रखकर बोलें", "Change — hold and say it")}>{listening ? L("बोलिए…", "Speak…") : L("बदलना है", "Change")}</button>}
     </div>
     <div style={{ textAlign: "center" }}><button type="button" className="btn q" onClick={() => (stock ? actions.cancelStock() : actions.cancel())}>{L("रहने दो", "Leave it")}</button></div></>;
   else if (m.requestedField === "batch" && wf === "DRAFT" || (wf === "IDLE" && m.requestedField === "batch")) x = <div className="chips">{batches.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3).map((b) =>
@@ -198,15 +203,14 @@ export function VoicePanel(p: PanelProps) {
     <button type="button" className="chip-b" onClick={() => { const n = draft?.values.pieces; if (typeof n === "number") actions.startStock(n, "voice"); }}>{L("मेरे पास माल आया", "Stock came to me")}</button></div>;
   else if (wf === "SAVE_FAILED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={() => (stock ? actions.retryStock() : actions.retry())}>{L("फिर से सेव करें", "Save again")}</button><button type="button" className="btn sec" onClick={() => (stock ? actions.cancelStock() : actions.cancel())}>{L("रहने दो", "Leave it")}</button></div>;
   else if (wf === "UNVERIFIED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={() => actions.retry()}>{L("जाँचें", "Check")}</button></div>;
-  else if (wf === "SAVED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={p.done}>{L("ठीक है", "Done")}</button><button type="button" className="btn sec" disabled={busy} onClick={() => { p.done(); actions.pressTalk(); }}>{L("नया काम", "New work")}</button></div>;
+  else if (wf === "SAVED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={p.done}>{L("ठीक है", "Done")}</button><button type="button" className="btn sec ptt" disabled={busy && !listening} {...pttProps(actions, p.done)} aria-label={L("नया काम — दबाए रखकर बोलें", "New work — hold and say it")}>{L("नया काम", "New work")}</button></div>;
   else if (wf === "MICDENIED") x = <div className="cta"><button type="button" className="btn pri" onClick={() => p.openKeypad()}>{L("कीपैड खोलें", "Open keypad")}</button></div>;
   else if (wf === "DRAFT" && m.requestedField && !p.keypadOpen && p.keypadUsable) x = <div className="cta"><button type="button" className="btn sec" onClick={() => p.openKeypad()}><Ic n="key" s={20} /> {L("कीपैड से बताएँ", "Answer with keypad")}</button></div>;
   else if (wf === "IDLE" && !atHome && !view.heardNothing) x = <div className="cta"><button type="button" className="btn pri" onClick={p.done}>{L("ठीक है", "Done")}</button></div>;
-  const sims = p.demo && wf === "LISTENING" ? phrases(view, wf) : [];
-  const keypadInstead = wf === "LISTENING" && !draft && !stock
-    ? <div style={{ textAlign: "center", marginTop: 6 }}><button type="button" className="kbtn" onClick={() => { actions.releaseTalk(); p.openKeypad(); }}><Ic n="key" s={20} />{L("बोलने के बजाय कीपैड से लिखें", "Type with keypad instead")}</button></div> : null;
-  const simBlock = sims.length ? <div className="sim"><div className="lab">{L("सिम्युलेशन — बोलने की जगह एक वाक्य चुनें", "Simulation — pick a sentence instead of speaking")}</div>
-    <div className="row">{sims.map((id) => <button type="button" key={id} className="ph" onClick={() => p.inject(phText(id, lang))}>“{phText(id, lang)}”{phSub(id, lang) ? <small>{phSub(id, lang)}</small> : null}</button>)}</div></div> : null;
+  // ?demo only: the design's sentence picker stands in for speaking (each goes through the real parser).
+  const sims = p.demo && !listening && !busy && !p.keypadOpen && !stock ? phrases(view, wf) : [];
+  const simBlock = sims.length ? <details className="sim" open={!atHome}><summary className="lab">{L("सिम्युलेशन — बोलने की जगह एक वाक्य चुनें", "Simulation — pick a sentence instead of speaking")}</summary>
+    <div className="row">{sims.map((id) => <button type="button" key={id} className="ph" onClick={() => p.inject(phText(id, lang))}>“{phText(id, lang)}”{phSub(id, lang) ? <small>{phSub(id, lang)}</small> : null}</button>)}</div></details> : null;
 
   const orbMode: OrbMode = listening ? "listen" : busy ? "speak" : "idle";
   return <section className="vp" id="vp" aria-label={L("आवाज़", "Voice")}>
@@ -216,14 +220,14 @@ export function VoicePanel(p: PanelProps) {
       <p id="vs" aria-live="polite">{cap}{view.interim ? <span className="tmp">{L("अस्थायी", "interim")}</span> : null}</p></div>
     <div>{banners}</div>
     <div className="stage">
-      <button type="button" className={`orb${card && !atHome ? " mini" : ""}${wf === "SAVING" ? " off" : ""}`} disabled={busy && !listening} onClick={mic}
-        aria-label={listening ? L("रोकें", "Stop") : L("बोलने के लिए दबाएँ", "Press to speak")}><OrbCanvas mode={orbMode} /></button>
+      <button type="button" className={`orb ptt${card && !atHome ? " mini" : ""}${wf === "SAVING" ? " off" : ""}`} disabled={busy && !listening} {...ptt}
+        aria-label={listening ? L("बोलिए, फिर छोड़िए", "Speak, then let go") : L("दबाए रखें और बोलें", "Hold to speak")}><OrbCanvas mode={orbMode} /></button>
       <div id="vcard">{card}</div>
     </div>
-    <div id="vx">{x}{simBlock}{keypadInstead}</div>
+    <div id="vx">{x}{simBlock}</div>
     {desk ? <div className="vbar"><div className="dctl">
-      <button type="button" className={`btn pri${listening ? " live" : ""}`} disabled={busy && !listening} style={{ flex: 1 }} onClick={mic}>
-        <Ic n={listening ? "stop" : "mic"} s={22} />{busy && !listening ? (wf === "SAVING" ? L("सेव हो रहा है…", "Saving…") : L("सुना रहे हैं…", "Reading out…")) : listening ? L("रोकें", "Stop") : L("बोलें", "Speak")}</button>
+      <button type="button" className={`btn pri ptt${listening ? " live" : ""}`} disabled={busy && !listening} style={{ flex: 1 }} {...ptt}>
+        <Ic n={listening ? "stop" : "mic"} s={22} />{busy && !listening ? (wf === "SAVING" ? L("सेव हो रहा है…", "Saving…") : L("सुना रहे हैं…", "Reading out…")) : listening ? L("बोलिए — छोड़ें तो रुकेगा", "Speak — let go to stop") : L("दबाए रखें और बोलें", "Hold and speak")}</button>
       <button type="button" className="ibtn b" disabled={busy || wf === "SAVED" || !p.keypadUsable} aria-label={L("कीपैड से लिखें", "Type with keypad")} title={L("कीपैड", "Keypad")} onClick={() => p.openKeypad()}><Ic n="key" /></button>
     </div></div> : null}
   </section>;
@@ -237,9 +241,9 @@ export function TabBar({ view, actions, screen, overlay, go }: { readonly view: 
   const tab = (v: string, i: string, l: string) => <button type="button" className="tab" aria-current={on(v) ? "page" : undefined} onClick={() => go(v)}><span className="c"><Ic n={i} /></span>{l}</button>;
   return <nav className="mbar" aria-label={L("मुख्य बटन", "Main buttons")}><div className="tabs">
     {tab("today", "home", L("आज", "Today"))}{tab("money", "chart", L("हिसाब", "Money"))}
-    <button type="button" className={`fab${listening ? " live" : ""}`} disabled={busy} onClick={() => (listening ? actions.releaseTalk() : actions.pressTalk())}
-      aria-label={busy ? L("सुना रहे हैं, रुकिए", "Reading out, please wait") : listening ? L("रोकें", "Stop") : L("बोलने के लिए दबाएँ", "Press to speak")}>
-      <span className="c"><Ic n={listening ? "stop" : "mic"} s={26} /></span>{busy ? (wf === "SAVING" ? L("सेव…", "Saving…") : L("सुना रहे", "Reading")) : listening ? L("रोकें", "Stop") : L("बोलें", "Speak")}</button>
+    <button type="button" className={`fab ptt${listening ? " live" : ""}`} disabled={busy} {...pttProps(actions)}
+      aria-label={busy ? L("सुना रहे हैं, रुकिए", "Reading out, please wait") : listening ? L("बोलिए, फिर छोड़िए", "Speak, then let go") : L("दबाए रखें और बोलें", "Hold to speak")}>
+      <span className="c"><Ic n={listening ? "stop" : "mic"} s={26} /></span>{busy ? (wf === "SAVING" ? L("सेव…", "Saving…") : L("सुना रहे", "Reading")) : listening ? L("छोड़ें", "Let go") : L("दबाकर बोलें", "Hold")}</button>
     {tab("work", "list", L("काम", "Work"))}{tab("stock", "box", L("माल", "Stock"))}
   </div></nav>;
 }

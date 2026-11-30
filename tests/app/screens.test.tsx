@@ -6,7 +6,7 @@ import { keypadValue, pressKey, type KeypadState } from "../../src/app/keypad-sh
 import { lastDays, monthStats, paymentsOf, stockStats, weekStats } from "../../src/app/ledger";
 import { Receipt } from "../../src/app/receipt";
 import type { AppView, Caption } from "../../src/app/runtime";
-import { LangContext, R } from "../../src/app/ui-kit";
+import { LangContext, R, pttProps } from "../../src/app/ui-kit";
 import { createWorkflow } from "../../src/workflow";
 import type { WorkflowState } from "../../src/contract";
 import { makeRuntime } from "./fakes";
@@ -52,10 +52,10 @@ describe("final design: consent and the mic", () => {
   });
   it.each(["READBACK", "SAVING", "UNVERIFIED"] as const)("the mic is disabled in %s", (state) => {
     const out = html(viewFor(state, {}, { draft: DRAFT }));
-    expect(out).toMatch(/<button[^>]*class="orb[^"]*"[^>]*disabled/); expect(out).toMatch(/<button[^>]*class="fab"[^>]*disabled/);
+    expect(out).toMatch(/<button[^>]*class="orb[^"]*"[^>]*disabled/); expect(out).toMatch(/<button[^>]*class="fab[^"]*"[^>]*disabled/);
   });
   it("the mic is disabled while the app speaks", () => {
-    expect(html(viewFor("IDLE", { speaking: true }))).toMatch(/<button[^>]*class="fab"[^>]*disabled/);
+    expect(html(viewFor("IDLE", { speaking: true }))).toMatch(/<button[^>]*class="fab[^"]*"[^>]*disabled/);
   });
   it("each save state reads differently; an uncertain save shows its reference", () => {
     expect(html(viewFor("SAVING", {}, { draft: DRAFT }))).toContain("सेव हो रहा है…");
@@ -110,9 +110,12 @@ describe("final design: questions, stock and the demo picker", () => {
     const confirm = html(viewFor("IDLE", { stock: { status: "confirm", pieces: 60, source: "typed", opId: "s1", reduced: false } }));
     expect(button(confirm, "हाँ, सही है")).not.toContain("disabled");
   });
-  it("while listening on ?demo, sentences can stand in for speaking; never without ?demo", () => {
-    const v = viewFor("LISTENING", { listening: true });
-    expect(html(v, { demo: true })).toContain("सिम्युलेशन"); expect(html(v)).not.toContain("सिम्युलेशन");
+  it("on ?demo, sentences can stand in for speaking whenever the mic is free; never without ?demo", () => {
+    const idle = viewFor("IDLE");
+    expect(html(idle, { demo: true })).toContain("सिम्युलेशन"); expect(html(idle)).not.toContain("सिम्युलेशन");
+    const confirm = viewFor("AWAITING_CONFIRM", {}, { draft: DRAFT, draftRevision: 2, confirmationRevision: 2 });
+    expect(html(confirm, { demo: true })).toContain("छह नहीं, सात रुपये"); // the confirm-time sentences
+    expect(html(viewFor("LISTENING", { listening: true }), { demo: true })).not.toContain("सिम्युलेशन"); // she is holding the mic
   });
 });
 
@@ -172,5 +175,40 @@ describe("final design: review fixes", () => {
     const out = html(viewFor("DRAFT", { captions: [caption("clarify_field", { field: "rejectedCount", reason: "missing" }, "कितने पीस रिजेक्ट हुए?")] }, { draft: amend, requestedField: "rejectedCount" }));
     expect(out).toContain("कीपैड से बताएँ");
     expect(keypadValue({ field: "rej", label: "", val: "0" })).toBe(0);
+  });
+});
+
+describe("final design: push-to-talk", () => {
+  function handlers() {
+    const calls: string[] = [];
+    const props = pttProps({ pressTalk: () => calls.push("press"), releaseTalk: () => calls.push("release") }, () => calls.push("start"));
+    return { calls, props };
+  }
+  const pointer = (button = 0) => ({ button, pointerId: 1, preventDefault: () => {}, currentTarget: { setPointerCapture: () => {} } }) as never;
+  it("holding starts listening and letting go stops it; losing the pointer or focus always stops", () => {
+    const { calls, props } = handlers();
+    props.onPointerDown(pointer()); props.onPointerUp();
+    props.onPointerDown(pointer()); props.onPointerCancel();
+    props.onPointerDown(pointer()); props.onLostPointerCapture();
+    props.onBlur();
+    expect(calls).toEqual(["start", "press", "release", "start", "press", "release", "start", "press", "release", "release"]);
+  });
+  it("only the primary button or a touch starts it; a long press opens no menu", () => {
+    const { calls, props } = handlers();
+    props.onPointerDown(pointer(2));
+    let prevented = false; props.onContextMenu({ preventDefault: () => { prevented = true; } });
+    expect(calls).toEqual([]); expect(prevented).toBe(true);
+  });
+  it("holding Space or Enter talks once (no repeats) and letting go stops", () => {
+    const { calls, props } = handlers();
+    const key = (k: string, repeat = false) => ({ key: k, repeat, preventDefault: () => {} }) as never;
+    props.onKeyDown(key(" ")); props.onKeyDown(key(" ", true)); props.onKeyUp(key(" "));
+    props.onKeyDown(key("a"));
+    expect(calls).toEqual(["start", "press", "release"]);
+  });
+  it("every mic button on the screen is push-to-talk", () => {
+    const out = html(viewFor("IDLE"));
+    expect(out).toMatch(/class="orb ptt/); expect(out).toMatch(/class="fab ptt/);
+    expect(out).toContain("दबाकर बोलें"); expect(out).toContain("दबाए रखकर बोलिए");
   });
 });

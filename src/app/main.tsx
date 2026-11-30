@@ -5,7 +5,7 @@ import { formatReply } from "../speech-text";
 import { formatReplyEn } from "../speech-text/en";
 import { parse } from "../parser";
 import { createSpeechAdapter, listEnglishVoices } from "../speech";
-import { addStock, apply, exportBackup, importBackup, listBatches, listStock, loadSample, lookup, readContractors, readSampleIds, removeSample, setContractor, subscribeToExternalChanges } from "../store";
+import { addStock, apply, exportBackup, importBackup, listBatches, listStock, loadSample, lookup, readContractors, readSampleIds, removeSample, setContractor, subscribeToExternalChanges, subscribeToSideChanges } from "../store";
 import { App } from "./App";
 import { createAppRuntime, type AppRuntime } from "./runtime";
 import { releaseOnFocusLoss } from "./focus";
@@ -26,6 +26,7 @@ runtime = createAppRuntime({
     apply, lookup, listBatches, subscribeToExternalChanges, exportBackup, importBackup, readContractors, setContractor,
     readSampleIds, loadSample: () => loadSample(), removeSample,
     listStock, addStock: (pieces, source, opId) => addStock(pieces, source, opId),
+    subscribeToSideChanges,
   },
   formatReplyEn,
   englishVoices: listEnglishVoices,

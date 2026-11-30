@@ -46,7 +46,6 @@ export function AppScreen({ view, actions, demo = false, inject = () => {}, desk
   const deskQuery = useDesk(), desk = deskProp ?? deskQuery;
   const [lang, setLangState] = useState<Lang>(savedLang);
   const [screen, setScreen] = useState<Screen>("today");
-  const [selected, setSelected] = useState<string | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [keypad, setKeypad] = useState<KeypadState | null>(null);
   const [keyMode, setKeyMode] = useState<KeyMode>({ kind: "answer" });
@@ -73,8 +72,10 @@ export function AppScreen({ view, actions, demo = false, inject = () => {}, desk
   }, [mode, sticky]);
 
   const go = (s: string) => { setScreen(s as Screen); if (wf === "IDLE" && !view.listening) { setVoiceOpen(false); setDismissed(view.captions); actions.clearNotice(); } if (typeof scrollTo === "function") scrollTo(0, 0); };
-  const pick = (id: string) => { actions.selectBatch(id); setSelected(id); go("detail"); };
-  const done = () => { setDismissed(view.captions); actions.clearNotice(); actions.closeStock(); setVoiceOpen(false); };
+  // One selected batch for the whole app: the runtime's (a batch chosen by voice is the one shown).
+  const selected = view.model.selectedBatchId;
+  const pick = (id: string) => { actions.selectBatch(id); go("detail"); };
+  const done = () => { setDismissed(view.captions); actions.clearNotice(); actions.closeStock(); actions.clearError(); setVoiceOpen(false); };
 
   const labels: Record<KeyField, string> = {
     pieces: L("कितने पीस दिए?", "How many pieces did you hand over?"), rate: L("हर पीस का रेट कितना?", "Rate per piece?"),
@@ -110,7 +111,7 @@ export function AppScreen({ view, actions, demo = false, inject = () => {}, desk
         <Workspace screen={screen} view={view} actions={actions} go={go} pick={pick} selected={selected} desk={desk} demo={demo} langToggle={langToggle} openStockKeypad={openStockKeypad} />
       </main>
       <VoicePanel view={view} actions={actions} desk={desk} demo={demo} mode={mode} keypadOpen={keypad !== null} keypadUsable={keypadUsable} dismissed={isDismissed}
-        openKeypad={openKeypad} go={go} done={done} close={done} inject={inject} home={home} langToggle={langToggle} />
+        openKeypad={openKeypad} openStockKeypad={openStockKeypad} go={go} done={done} close={done} inject={inject} home={home} langToggle={langToggle} />
     </div>
     {desk ? null : <TabBar view={view} actions={actions} screen={screen} overlay={mode === "overlay"} go={go} />}
     <KeypadSheet k={keypad} onChange={setKeypad} onOk={onOk} onClose={() => setKeypad(null)} />

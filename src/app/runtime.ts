@@ -5,11 +5,11 @@ import type {
   WorkflowEffect, WorkflowEvent,
 } from "../contract";
 import { emptyContractors } from "../store/contractors";
-import type { SampleResult } from "../store/sample";
 import type { Cues } from "./cues";
 import { createWorkflow, defaultDeps, transition, type WorkflowDeps } from "../workflow";
 import { chooseTranscript } from "../parser/alternatives";
 import { createSideFlows } from "./side-flows";
+import { createRecordActions } from "./runtime-records";
 
 /** At most this many whole-turn guesses are parsed for one turn. */
 const MAX_TURN_GUESSES = 6;
@@ -87,7 +87,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let turnGuesses: { readonly text: string; readonly candidates: readonly string[] } | null = null;
   let recognitionSequence = 0;
   const consumedFinals = new Set<string>();
-  let unsubscribeStore: Unsubscribe | undefined;
+  let unsubscribeStore: Unsubscribe | undefined, unsubscribeSide: Unsubscribe | undefined;
 
   function update(patch: Partial<AppView>): void {
     if (disposed) return;
@@ -157,7 +157,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
           fail(cause);
           return;
         }
-        if (side.intercept(parsed)) return;
+        if (side.intercept(parsed, effect.text)) return;
         dispatch({ type: "parsed", result: parsed });
         return;
       }
@@ -259,21 +259,12 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     }
   }
 
-  function refreshContractors(): void {
-    try { if (ports.store.readContractors) update({ contractors: ports.store.readContractors() }); } catch (cause) { fail(cause); }
-    try { if (ports.store.readSampleIds) update({ sampleIds: ports.store.readSampleIds() }); } catch (cause) { fail(cause); }
-  }
-  /** A sample load or removal changed records outside the workflow: re-read them as a storage change would. */
-  function sampleAction(run: (() => SampleResult) | undefined): SampleResult {
-    if (disposed || !run) return { status: "UNAVAILABLE" };
-    let result: SampleResult;
-    try { result = run(); } catch (cause) { fail(cause); return { status: "UNAVAILABLE" }; }
-    if (result.status === "LOADED" || result.status === "REMOVED") dispatch({ type: "storage_changed", change: { key: null, batchId: null } });
-    return result;
-  }
+  const records = createRecordActions({
+    ports, update, fail, isDisposed: () => disposed,
+    storageChanged: () => dispatch({ type: "storage_changed", change: { key: null, batchId: null } }),
+  });
   function refreshBatches(): void {
-    refreshContractors();
-    try { if (ports.store.listStock) update({ stockRecords: ports.store.listStock() }); } catch (cause) { fail(cause); }
+    records.refreshSide();
     try { update({ batches: guard("store", ports.store.listBatches)() }); }
     catch (cause) {
       fail(cause);
@@ -423,25 +414,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         dispatch({ type: "listen", purpose: view.model.draft ? "confirm" : "query" });
       }
     },
-    exportBackup: () => {
-      if (disposed || !ports.store.exportBackup) return { status: "UNAVAILABLE", reason: "Backup is not available here." };
-      try { return ports.store.exportBackup(); } catch (cause) { fail(cause); return { status: "UNAVAILABLE", reason: "The backup could not be made." }; }
-    },
-    importBackup: text => {
-      const none = { added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 };
-      if (disposed || !ports.store.importBackup) return { status: "UNAVAILABLE", ...none, reason: "Restore is not available here." };
-      try {
-        const summary = ports.store.importBackup(text);
-        // New records arrived outside the workflow: re-read them as a storage change would.
-        if (summary.added > 0) dispatch({ type: "storage_changed", change: { key: null, batchId: null } });
-        else if (summary.names) refreshContractors();
-        return summary;
-      } catch (cause) { fail(cause); return { status: "UNAVAILABLE", ...none, reason: "The backup could not be restored." }; }
-    },
-    setContractor: (batchId, name) => {
-      if (disposed || !ports.store.setContractor) return "UNAVAILABLE";
-      try { return ports.store.setContractor(batchId, name); } catch (cause) { fail(cause); return "UNAVAILABLE"; } finally { refreshContractors(); }
-    },
+    ...records.actions,
+    clearError: () => { if (view.lastError) update({ lastError: null }); },
     ...sideActions,
     answerHandedOver: () => {
       const pieces = view.model.draft?.values.pieces;
@@ -449,8 +423,6 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         dispatch({ type: "parsed", result: { kind: "draft", intent: "create", fields: { pieces }, target: null } });
       }
     },
-    loadSample: () => sampleAction(ports.store.loadSample),
-    removeSample: () => sampleAction(ports.store.removeSample),
   };
 
   try { setCapabilities(ports.speech.capabilities()); } catch (cause) { fail(cause); }
@@ -466,6 +438,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       refreshBatches();
     });
   } catch (cause) { fail(cause); }
+  // Names, sample ids and stock changed in another tab: re-read them (they never touch a figure).
+  try { unsubscribeSide = ports.store.subscribeToSideChanges?.(() => { if (!disposed) records.refreshSide(); }); } catch (cause) { fail(cause); }
 
   return {
     view: () => view,
@@ -490,7 +464,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       queue.length = 0;
       listeners.clear();
       activeSession = null;
-      for (const cleanup of [unsubscribeStore, ports.speech.cancelSpeech, ports.speech.stop, ports.speech.dispose]) {
+      for (const cleanup of [unsubscribeStore, unsubscribeSide, ports.speech.cancelSpeech, ports.speech.stop, ports.speech.dispose]) {
         try { cleanup?.(); } catch { /* Shutting down: attempt every cleanup independently. */ }
       }
       consumedFinals.clear();

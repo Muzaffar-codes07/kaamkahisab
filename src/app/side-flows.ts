@@ -4,7 +4,10 @@
 // batch or a total. Plain TypeScript; the runtime wires it in.
 import type { ParseResult } from "../contract";
 import type { AddStockResult } from "../store/stock";
+import { formatPaise } from "./keypad";
+import { lastDays, stockStats } from "./ledger";
 import type { AppView, Lang, StockFlow } from "./runtime-types";
+import { dayKey } from "./ui-kit";
 
 export interface SideFlowContext {
   readonly view: () => AppView;
@@ -96,8 +99,28 @@ export function createSideFlows(ctx: SideFlowContext) {
     if (s.status !== "saved") announce(T(lang(), "कुछ सेव नहीं हुआ", "Nothing was saved"), T(lang(), "कुछ सेव नहीं हुआ।", "Nothing was saved."));
   }
 
-  /** Voice while a stock entry is open. True when the stock flow used the result. */
-  function intercept(parsed: ParseResult): boolean {
+  /** "माल कितना बचा है?" and "इस हफ़्ते कितना कमाया?": answered from saved records, read aloud. */
+  function summaryQuestion(text: string): boolean {
+    const t = text.normalize("NFC").toLowerCase();
+    const v = ctx.view(), L = (hi: string, en: string) => T(lang(), hi, en);
+    const readable = v.batches?.status === "READABLE", batches = readable && v.batches?.status === "READABLE" ? v.batches.batches : [];
+    if (/(माल|स्टॉक|maal|stock)/.test(t) && /(कितना|कितने|बचा|बचे|पास|बाकी|kitna|kitne|bacha|bache|paas|left)/.test(t)) {
+      if (!readable) { announce(L("माल", "Stock"), L("हिसाब पढ़ा नहीं जा सका, इसलिए माल अभी नहीं बता सकते।", "The records couldn't be read, so stock can't be told now.")); return true; }
+      const left = Math.max(stockStats(batches, v.stockRecords).left, 0);
+      announce(L("माल", "Stock"), L(`आपके हिसाब से अभी ${left} पीस माल आपके पास है।`, `By your account you have ${left} pieces of stock now.`));
+      return true;
+    }
+    if (/(हफ़्ते|हफ्ते|हफ़्ता|हफ्ता|सात दिन|7 दिन|hafte|hafta|week)/.test(t) && /(कमा|मिले|मिला|kama|mile|mila|earn)/.test(t)) {
+      if (!readable) { announce(L("पिछले 7 दिन", "Last 7 days"), L("हिसाब पढ़ा नहीं जा सका, इसलिए कमाई अभी नहीं बता सकते।", "The records couldn't be read, so earnings can't be told now.")); return true; }
+      const w = lastDays(batches, dayKey(new Date()));
+      announce(L("पिछले 7 दिन", "Last 7 days"), L(`पिछले 7 दिन में आपके हिसाब से ${formatPaise(w.earn)} की कमाई, ${formatPaise(w.recv)} मिले।`, `In the last 7 days, by your account, you earned ${formatPaise(w.earn)} and received ${formatPaise(w.recv)}.`));
+      return true;
+    }
+    return false;
+  }
+
+  /** Voice while a stock entry is open, and the summary questions. True when used here. */
+  function intercept(parsed: ParseResult, text = ""): boolean {
     const s = ctx.view().stock, m = ctx.view().model;
     if (s.status === "confirm" || s.status === "failed") {
       if (parsed.kind === "confirm") { if (s.status === "failed") retryStock(); else confirmStock(); return true; }
@@ -112,7 +135,8 @@ export function createSideFlows(ctx: SideFlowContext) {
       startStock(pieces, "voice");
       return true;
     }
-    return false;
+    // Only what the money parser didn't understand can be a summary question: never a money command.
+    return parsed.kind === "not_understood" && !m.draft && summaryQuestion(text);
   }
 
   return {

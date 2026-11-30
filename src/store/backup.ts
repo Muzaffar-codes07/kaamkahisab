@@ -4,6 +4,7 @@ import type { Batch } from "../contract";
 import { cleanContractorName, readContractors, setContractor } from "./contractors";
 import { decodeBatch, isId } from "./records";
 import { readSampleIds } from "./sample";
+import { listStock, restoreStock } from "./stock";
 
 const batchPrefix = "kkh.batch.";
 const FORMAT = "kaamkahisab-backup";
@@ -26,6 +27,8 @@ export interface RestoreSummary {
   readonly invalid: number;
   /** Contractor names restored, only for batches that are now the same here and had no name yet. */
   readonly names?: number;
+  /** Stock records restored (each operation once). */
+  readonly stock?: number;
   readonly reason?: string;
 }
 
@@ -74,8 +77,10 @@ export function exportBackup(now: Date = new Date()): BackupResult {
   // Optional in version 1: a file without it restores exactly as before.
   const names = readContractors(), contractors: Record<string, string> = {};
   for (const batch of batches) if (names[batch.id]) contractors[batch.id] = names[batch.id]!;
+  // Stock (pieces that came in) goes along, optional in version 1 like the names.
+  const stock = listStock();
   const json = JSON.stringify({ format: FORMAT, version: 1, exportedAt: now.toISOString(), batches,
-    ...(Object.keys(contractors).length ? { contractors } : {}) });
+    ...(Object.keys(contractors).length ? { contractors } : {}), ...(stock.length ? { stock } : {}) });
   return { status: "OK", json, count: batches.length, skipped };
 }
 
@@ -128,7 +133,8 @@ export function importBackup(text: string): RestoreSummary {
     }
   }
   const names = restoreNames(data.contractors, sameHere);
-  return { status: "RESTORED", added, alreadyHere, conflicts, invalid, ...(names ? { names } : {}) };
+  const stock = restoreStock(data.stock);
+  return { status: "RESTORED", added, alreadyHere, conflicts, invalid, ...(names ? { names } : {}), ...(stock ? { stock } : {}) };
 }
 
 /** A name from the file is used only for a batch that is the same here and has no name yet. */

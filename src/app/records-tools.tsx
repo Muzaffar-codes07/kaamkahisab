@@ -168,6 +168,7 @@ export function restoreMessage(summary: RestoreSummary, lang: "hi" | "en" = "hi"
   if (summary.conflicts) parts.push(en ? `${summary.conflicts} clashed with a different batch of the same number and were skipped (the ones here are unchanged)` : `${summary.conflicts} बैच इसी नंबर के अलग बैच से टकराए, उन्हें छोड़ दिया (यहाँ वाले नहीं बदले)`);
   if (summary.invalid) parts.push(en ? `${summary.invalid} records failed the check and were not added` : `${summary.invalid} रिकॉर्ड जाँच में सही नहीं निकले, उन्हें नहीं जोड़ा`);
   if (summary.names) parts.push(en ? `${summary.names} contractor names restored too` : `${summary.names} ठेकेदार के नाम भी वापस आए`);
+  if (summary.stock) parts.push(en ? `${summary.stock} stock entries restored` : `${summary.stock} बार आया माल भी वापस आया`);
   return `${parts.join("; ")}${en ? "." : "।"}`;
 }
 
