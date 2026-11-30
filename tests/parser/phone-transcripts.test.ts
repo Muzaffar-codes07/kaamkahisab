@@ -21,4 +21,17 @@ describe("parser: phone transcripts", () => {
     expect(parse("20 पीस दिए 6 रूपए हर पीस 40 रूपए मिले", idle()))
       .toEqual({ kind: "draft", intent: "create", target: null, fields: { pieces: 20, ratePaise: 600, receivedPaise: 4000 } });
   });
+
+  // #28 ledger (docs/misheard.md): mis-hearings that are a different word stay unmapped and fail closed.
+  // 29 Nov 22:13:48 (P13): "sau piece diye" came out as शॉप ("shop"). शॉप is never read as 100.
+  it("शॉप for सौ asks for the piece count and keeps the figures it did hear", () => {
+    const result = parse("शॉप पीस दिए ₹6 हर्पीज ₹100 मिले", idle());
+    expect(result).toMatchObject({ kind: "clarify", field: "pieces", fields: { ratePaise: 600, receivedPaise: 10000 } });
+    expect(result.kind === "clarify" && result.fields.pieces).toBeFalsy();
+  });
+  it("शॉप alone, answering the piece question, is never a number", () => {
+    const asked: ParseContext = { state: "DRAFT", draft: { ratePaise: 600, receivedPaise: 10000 }, requestedField: "pieces", selectedBatchId: null };
+    const result = parse("शॉप", asked);
+    expect(result.kind === "draft" && result.fields.pieces !== undefined).toBe(false);
+  });
 });
