@@ -40,16 +40,19 @@ function batchLine(batch: Batch): string {
 
 /** Every batch she gave this contractor's name, oldest first, and the total he still owes.
  * Figures only from the saved records; a batch that doesn't calculate is listed but never added. */
-export function contractorStatement(name: string, batches: readonly Batch[], contractors: Readonly<Record<string, string>>): { readonly text: string; readonly count: number; readonly owedPaise: number } {
+export function contractorStatement(name: string, batches: readonly Batch[], contractors: Readonly<Record<string, string>>): { readonly text: string; readonly count: number; readonly owedPaise: number | null } {
   const mine = batches.filter((b) => contractors[b.id] === name)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-  let owedPaise = 0, counted = 0;
+  // Every partial sum must stay an exact whole number of paise; past that the total is not stated.
+  let owedPaise: number | null = 0, counted = 0;
   for (const batch of mine) {
     const remaining = remainingOf(batch);
-    if (remaining !== null) { owedPaise += remaining; counted += 1; }
+    if (remaining === null) continue;
+    counted += 1;
+    owedPaise = owedPaise !== null && Number.isSafeInteger(owedPaise + remaining) ? owedPaise + remaining : null;
   }
   const lines = [`KaamKaHisab · ${name} का हिसाब`, ...mine.map(batchLine),
-    `कुल बाकी: ${formatPaise(owedPaise)} (${counted} बैच)`];
+    owedPaise === null ? `कुल बाकी: रकम इतनी बड़ी है कि पक्का जोड़ नहीं बता सकते (${counted} बैच)` : `कुल बाकी: ${formatPaise(owedPaise)} (${counted} बैच)`];
   return { text: lines.join("\n"), count: mine.length, owedPaise };
 }
 
@@ -126,7 +129,7 @@ export function ContractorAccount({ name, batches, contractors }: {
   const statement = contractorStatement(name, batches, contractors);
   return <div className="contractor-account">
     <h3>{name} का पूरा हिसाब</h3>
-    <p className="account-total"><span>{statement.count} बैच</span><strong>कुल बाकी {formatPaise(statement.owedPaise)}</strong></p>
+    <p className="account-total"><span>{statement.count} बैच</span><strong>कुल बाकी {statement.owedPaise === null ? "—" : formatPaise(statement.owedPaise)}</strong></p>
     <details><summary>भेजने से पहले देखिए</summary><pre className="statement" lang="hi">{statement.text}</pre></details>
     <ShareButtons text={statement.text} />
   </div>;

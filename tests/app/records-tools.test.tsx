@@ -134,6 +134,15 @@ describe("a contractor's full account", () => {
     expect(lines[4]).toBe("कुल बाकी: ₹290 (2 बैच)");
     expect(text).not.toContain("सलमा");
   });
+  it("a total too large to be exact is never stated (review of #67)", () => {
+    const huge = (id: string) => at(id, "29", { pieces: 1, ratePaise: 5_000_000_000_000_000, receivedPaise: 0 }); // ₹50 trillion each, valid alone
+    const { text, owedPaise } = contractorStatement("रमेश सेठ", [huge("1"), huge("3")], names);
+    expect(owedPaise).toBeNull();
+    expect(text.split("\n").at(-1)).toBe("कुल बाकी: रकम इतनी बड़ी है कि पक्का जोड़ नहीं बता सकते (2 बैच)");
+    const batchesHuge = { status: "READABLE" as const, batches: [huge("1"), huge("3")], unreadable: [] };
+    const out = renderToString(<ShareBatch view={{ ...view({ batches: batchesHuge }, "3"), contractors: names }} actions={named} />).replace(/<!--.*?-->/g, "");
+    expect(out).toContain("कुल बाकी —");
+  });
   it("rejected pieces are noted without any deduction", () => {
     expect(contractorStatement("सलमा बी", [b2], names).text).toContain("50 पीस × ₹4.50 = ₹225, मिले ₹100, बाकी ₹125, रिजेक्ट 2 पीस (पैसे नहीं कटे)");
   });
