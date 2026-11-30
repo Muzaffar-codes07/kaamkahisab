@@ -96,6 +96,8 @@ export interface AppActions {
   readonly cancel: () => void;
   readonly replay: () => void;
   readonly queryBalance: () => void;
+  /** The total owed across every saved batch (#66); selects nothing. */
+  readonly queryTotal: () => void;
   readonly explain: () => void;
   readonly retry: () => void;
   /** Every readable saved batch as one JSON file's text. */

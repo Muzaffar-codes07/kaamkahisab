@@ -3,6 +3,8 @@ import type { AppPorts } from "../../src/app/runtime";
 import type { ExternalStorageChange, SpeechEvent } from "../../src/contract";
 import { FakeSpeech, fakeParse, heard, makeRuntime, notImplemented } from "./fakes";
 import { fakeDeps, savedBatch, P01 } from "../workflow/fakes";
+import { parse } from "../../src/parser";
+import { formatReply } from "../../src/speech-text";
 
 const SENTENCE = "bees piece diye chhe rupaye chaalis mile";
 async function ready(overrides: Partial<AppPorts> = {}) {
@@ -270,5 +272,20 @@ describe("app wiring: the recogniser's other guesses (#24)", () => {
     await runtime.idle();
     runtime.dispatch(heard("rehne do", 0, "external")); await runtime.idle();
     expect(seen).toEqual(["kuch aur", "kuch aur bhi", "rehne do"]);
+  });
+});
+
+describe("app wiring: the total owed, end to end (#66)", () => {
+  it("'कुल कितना बाकी है' through the real parser and replies speaks the total; the button does the same", async () => {
+    const deps = fakeDeps();
+    deps.store.seed(savedBatch("1", { ...P01, rejectedCount: 0, source: "voice" }));
+    deps.store.seed(savedBatch("2", { ...P01, ratePaise: 700, rejectedCount: 0, source: "voice" } as never));
+    const { runtime, speech } = makeRuntime({ workflowDeps: deps, store: storePorts(deps), parse, formatReply });
+    runtime.dispatch(heard("कुल कितना बाकी है")); await runtime.idle();
+    expect(speech.spoken.at(-1)).toBe("दो बैच मिलाकर कुल एक सौ अस्सी रुपये बाकी।");
+    expect(runtime.view().captions.map((c) => c.text)).toEqual(["दो बैच मिलाकर कुल एक सौ अस्सी रुपये बाकी।"]);
+    expect(runtime.view().model.selectedBatchId).toBeNull();
+    runtime.actions.queryTotal(); await runtime.idle();
+    expect(speech.spoken.at(-1)).toBe("दो बैच मिलाकर कुल एक सौ अस्सी रुपये बाकी।");
   });
 });

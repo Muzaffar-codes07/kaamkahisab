@@ -10,7 +10,7 @@ import { releaseOnFocusLoss } from "../../src/app/focus";
 
 const noop = () => {};
 const actions: AppActions = { pressTalk: noop, releaseTalk: noop, selectBatch: noop, typedFields: noop, setSimulation: noop,
-  confirm: noop, cancel: noop, replay: noop, queryBalance: noop, explain: noop, retry: noop,
+  confirm: noop, cancel: noop, replay: noop, queryBalance: noop, queryTotal: noop, explain: noop, retry: noop,
   exportBackup: () => ({ status: "UNAVAILABLE", reason: "test" }), importBackup: () => ({ status: "UNAVAILABLE", added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 }),
   setContractor: () => "UNAVAILABLE", loadSample: () => ({ status: "UNAVAILABLE" }), removeSample: () => ({ status: "UNAVAILABLE" }) };
 const batch = savedBatch("3", { ...P01, rejectedCount: 0, source: "voice" });
@@ -117,12 +117,12 @@ describe("app panels: batches and explicit actions", () => {
     (input.props.onChange as () => void)(); expect(setSimulation).toHaveBeenCalledWith("ack_lost_after_write");
   });
   it("query/explain/retry controls call only the selected explicit action", () => {
-    const queryBalance = vi.fn(), explain = vi.fn(), retry = vi.fn();
+    const queryBalance = vi.fn(), explain = vi.fn(), retry = vi.fn(), queryTotal = vi.fn();
     const v = view({ model: { ...view().model, state: "SAVE_FAILED" } });
-    const panel = BatchActions({ view: v, actions: { queryBalance, explain, retry } });
+    const panel = BatchActions({ view: v, actions: { queryBalance, explain, retry, queryTotal } });
     const buttons = nodes(panel).filter(n => n.type === "button");
-    (buttons[0]!.props.onClick as () => void)(); (buttons[1]!.props.onClick as () => void)(); (buttons[2]!.props.onClick as () => void)();
-    expect(queryBalance).toHaveBeenCalledOnce(); expect(explain).toHaveBeenCalledOnce(); expect(retry).toHaveBeenCalledOnce();
+    for (const b of buttons) (b.props.onClick as () => void)();
+    expect(queryBalance).toHaveBeenCalledOnce(); expect(explain).toHaveBeenCalledOnce(); expect(retry).toHaveBeenCalledOnce(); expect(queryTotal).toHaveBeenCalledOnce();
   });
 });
 

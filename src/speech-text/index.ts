@@ -179,6 +179,19 @@ const BASIS: Readonly<Record<string, string>> = {
   unknown: "यह रेट कितने पीस का है, समझ नहीं आया। एक पीस का रेट बोलिए।",
 };
 
+/** "कुल कितना बाकी है?" (#66): the total across saved batches, and what was left out. */
+function totalOwed(values: ReplyValues): string {
+  if (values.status === "unreadable") return "हिसाब पढ़ा नहीं जा सका, इसलिए कुल बाकी अभी नहीं बता सकते।";
+  if (values.status === "too_large") return "कुल रकम इतनी बड़ी है कि पक्का जोड़ नहीं बता सकते।";
+  const n = count(values, "batchCount"), total = count(values, "totalPaise"), skipped = count(values, "skippedCount") ?? 0;
+  if (values.status !== "ok" || n === undefined || total === undefined) return "कुल बाकी अभी पक्का नहीं बता सकते।";
+  const left = skipped === 0 ? null : skipped === 1 ? "एक रिकॉर्ड जोड़ा नहीं जा सका, वह इसमें नहीं है।"
+    : `${hindiNumber(skipped)} रिकॉर्ड जोड़े नहीं जा सके, वे इसमें नहीं हैं।`;
+  if (n === 0) return sentences(skipped === 0 ? "अभी कोई बैच सेव नहीं है।" : "कोई बैच जोड़ा नहीं जा सका।", left);
+  const batches = n === 1 ? "एक बैच" : `${hindiNumber(n)} बैच`;
+  return sentences(total === 0 ? `${batches} मिलाकर कुछ बाकी नहीं।` : `${batches} मिलाकर कुल ${rupees(total)} बाकी।`, left);
+}
+
 function queryBalance(values: ReplyValues): string {
   const head = figuresClause(values);
   return sentences(
@@ -230,6 +243,8 @@ export function formatReply(replyId: ReplyId, values: ReplyValues): string {
       return `${batchName(v)} इस बीच बदल गया, इसलिए यह बदलाव सेव नहीं हुआ। देखकर फिर से बोलिए।`;
     case "query_balance":
       return queryBalance(v);
+    case "total_owed":
+      return totalOwed(v);
     case "explain_gross":
       return explainGross(v);
     case "explain_received": {

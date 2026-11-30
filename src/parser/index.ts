@@ -70,12 +70,16 @@ function command(tokens: readonly string[], tags: readonly (Tag | undefined)[], 
   return null;
 }
 
-/** "Is batch ka kitna baaki hai", "hisaab sunao" → query; "hisaab samjhao" → explain. */
+/** "Is batch ka kitna baaki hai", "hisaab sunao" → query; "hisaab samjhao" → explain;
+ * "kul kitna baaki", "sab milakar kitna baaki" (no figure, no batch named) → query_total. */
 function question(c: Classified): ParseResult | null {
   const t = c.allTags;
   if (t.includes("SAMJHAO")) return { kind: "explain", target: c.target };
   const asksBalance = (t.includes("KITNA") && t.includes("BAAKI")) || t.includes("BALANCE")
     || (t.includes("HISAAB") && t.includes("SUNAO"));
+  const asksTotal = t.includes("TOTAL") && (t.includes("BAAKI") || t.includes("BALANCE") || (t.includes("HISAAB") && t.includes("SUNAO")));
+  // A figure or a named batch means something else ("kul chaalis mile", "batch do ka kul baaki").
+  if (asksTotal && c.items.length === 0 && c.target === null && c.correction === null) return { kind: "query_total" };
   return asksBalance ? { kind: "query", target: c.target } : null;
 }
 

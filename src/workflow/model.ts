@@ -52,6 +52,8 @@ export const REPLY_VALUE_KEYS: Readonly<Record<ReplyId, readonly string[]>> = {
   cancelled: [],
   unreadable_record: ["batchId", "status"],
   voice_unavailable: [], tts_unavailable: [],
+  // status: ok | unreadable | too_large. skippedCount: records that were not added.
+  total_owed: ["status", "totalPaise", "batchCount", "skippedCount"],
 };
 
 /** The contract's WorkflowModel plus lane A's own in-memory fields. Still a WorkflowModel. */
