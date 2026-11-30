@@ -24,6 +24,22 @@ export interface ScreenProps {
 }
 const today = () => dayKey(new Date());
 export const batchesOf = (view: AppView): readonly Batch[] => (view.batches?.status === "READABLE" ? view.batches.batches : []);
+/** Total due as shown: "—" whenever it can't be stated (unreadable store, no batch calculates, overflow). */
+export function dueText(view: AppView): string {
+  if (view.batches?.status !== "READABLE") return "—";
+  const total = totalOwed(view.batches.batches);
+  return total ? R(total.paise) : view.batches.batches.length === 0 && view.batches.unreadable.length === 0 ? R(0) : "—";
+}
+/** A figure from the saved records, or "—" when the records couldn't be read at all. */
+const fig = (view: AppView, paise: number | null) => (view.batches?.status === "READABLE" ? R(paise) : "—");
+/** What the figures leave out, in plain words; nothing when every record was read and calculates. */
+function LeftOut({ view }: { readonly view: AppView }) {
+  const { L } = useL();
+  if (view.batches === null) return null;
+  if (view.batches.status !== "READABLE") return <div className="note"><span><Ic n="rej" s={20} /></span><p>{L("हिसाब पढ़ा नहीं जा सका। इसलिए कोई बाकी रकम नहीं दिखा सकते।", "The records couldn't be read, so no amount due can be shown.")}</p></div>;
+  const n = view.batches.unreadable.length + view.batches.batches.filter((b) => !totalsOf(b)).length;
+  return n ? <div className="note"><span><Ic n="rej" s={20} /></span><p>{L(`${n} रिकॉर्ड पढ़े या जोड़े नहीं जा सके — वे किसी जोड़ में शामिल नहीं हैं।`, `${n} records couldn't be read or added — they are not in any total.`)}</p></div> : null;
+}
 
 /* ---------- small pieces ---------- */
 export function RecRow({ b, view, kicker, onPick, pressed }: { readonly b: Batch; readonly view: AppView; readonly kicker?: string; readonly onPick: (id: string) => void; readonly pressed?: boolean }) {
@@ -52,7 +68,7 @@ function WeeksChart({ view, full, week, onWeek }: { readonly view: AppView; read
   }, []);
   const ws = weekStats(batchesOf(view), today()), H = full ? 190 : 130;
   const top = full ? 24 : 14, base = H - (full ? 40 : 30), gw = (Math.max(W, 60) - 8) / ws.length;
-  const max = Math.max(...ws.flatMap((w) => [w.earn, w.recv]), 1), nice = Math.ceil(max / 10000) * 10000, y = (v: number) => base - (v / nice) * (base - top);
+  const max = Math.max(...ws.flatMap((w) => [w.earn ?? 0, w.recv ?? 0]), 1), nice = Math.ceil(max / 10000) * 10000, y = (v: number) => base - (v / nice) * (base - top);
   const bw = Math.min(full ? 18 : 12, gw * 0.26), sel = full ? week ?? ws.length - 1 : ws.length - 1;
   const label = (i: number) => { const w = ws[i]!; return gw >= 64 && (i === 0 || w.ws.slice(5, 7) !== ws[i - 1]!.ws.slice(5, 7)) ? dl(w.ws, lang) : String(+w.ws.slice(8)); };
   return <div className="chart" ref={ref} style={full ? undefined : { minHeight: 140 }}>{W >= 60 ? <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={L("पिछले 6 हफ़्तों की कमाई और मिले पैसे", "Earned and received over the last 6 weeks")}>
@@ -63,8 +79,8 @@ function WeeksChart({ view, full, week, onWeek }: { readonly view: AppView; read
         aria-label={full ? L(`${dl(w.ws, lang)} वाला हफ़्ता: कमाई ${R(w.earn)}, मिले ${R(w.recv)}`, `Week of ${dl(w.ws, lang)}: earned ${R(w.earn)}, received ${R(w.recv)}`) : undefined}
         onClick={full ? () => onWeek?.(i) : undefined} onKeyDown={full ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onWeek?.(i); } } : undefined}>
         {full ? <rect x={cx - gw / 2 + 3} y={top - 8} width={gw - 6} height={base - top + 40} rx={12} fill={on ? "#F0F2EF" : "transparent"} /> : null}
-        <rect x={cx - bw - 2} y={y(w.earn)} width={bw} height={Math.max(2, base - y(w.earn))} rx={full ? 5 : 4} fill="#0F3D36" />
-        <rect x={cx + 2} y={y(w.recv)} width={bw} height={Math.max(2, base - y(w.recv))} rx={full ? 5 : 4} fill="#1CA88A" />
+        <rect x={cx - bw - 2} y={y(w.earn ?? 0)} width={bw} height={Math.max(2, base - y(w.earn ?? 0))} rx={full ? 5 : 4} fill="#0F3D36" />
+        <rect x={cx + 2} y={y(w.recv ?? 0)} width={bw} height={Math.max(2, base - y(w.recv ?? 0))} rx={full ? 5 : 4} fill="#1CA88A" />
         <text x={cx} y={base + 20} textAnchor="middle" fontSize={13} fontWeight={on ? 700 : 400} fill={on ? "#0B1D17" : "#4B5D57"}>{label(i)}</text></g>; })}
   </svg> : null}</div>;
 }
@@ -83,8 +99,8 @@ export function HomeExtras(p: ScreenProps & { readonly openKeypad: () => void })
     <div style={{ textAlign: "center" }}><button type="button" className="kbtn" onClick={p.openKeypad}><Ic n="key" s={20} />{L("कीपैड से लिखें", "Type with keypad")}</button></div>
     {p.demo ? <div style={{ marginTop: 16 }}><SampleHisaab view={p.view} actions={p.actions} /></div> : null}
     <div className="card stats" style={{ "--n": 3, marginTop: 18, textAlign: "left" } as CSSProperties}>
-      <button type="button" onClick={() => p.go("money")}><span className="l">{L("कुल बाकी", "Total due")}</span><span className="v num acc">{R(total?.paise ?? 0)}</span><span className="s">{L(`${dn} बैच`, dn === 1 ? "1 batch" : `${dn} batches`)}</span></button>
-      <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन", "Last 7 days")}</span><span className="v num">{R(w.earn)}</span><span className="s">{L(`मिले ${R(w.recv)}`, `got ${R(w.recv)}`)}</span></button>
+      <button type="button" onClick={() => p.go("money")}><span className="l">{L("कुल बाकी", "Total due")}</span><span className="v num acc">{dueText(p.view)}</span><span className="s">{L(`${dn} बैच`, dn === 1 ? "1 batch" : `${dn} batches`)}</span></button>
+      <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन", "Last 7 days")}</span><span className="v num">{fig(p.view, w.earn)}</span><span className="s">{L(`मिले ${fig(p.view, w.recv)}`, `got ${fig(p.view, w.recv)}`)}</span></button>
       <button type="button" onClick={() => p.go("stock")}><span className="l">{L("माल पास में", "In stock")}</span><span className="v num">{Math.max(st.left, 0)}</span><span className="s">{L("पीस", "pieces")}</span></button>
     </div>
     {last ? <div className="lc lastrow"><RecRow b={last} view={p.view} kicker={L("पिछला काम", "Last work")} onPick={p.pick} /></div>
@@ -101,11 +117,12 @@ function Today(p: ScreenProps) {
       {p.view.sampleIds.length ? <span className="tag">{L("नमूना हिसाब", "Sample account")}</span> : null}</div>
     {p.demo ? <SampleHisaab view={p.view} actions={p.actions} /> : null}
     <div className="card stats" style={{ "--n": 4 } as CSSProperties}>
-      <button type="button" onClick={() => p.go("money")}><span className="l">{L("कुल बाकी", "Total due")}</span><span className="v num acc">{R(total?.paise ?? 0)}</span><span className="s">{L(`${dues.length} बैच में`, dues.length === 1 ? "on 1 batch" : `on ${dues.length} batches`)}</span></button>
-      <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन कमाई", "Earned, last 7 days")}</span><span className="v num">{R(w.earn)}</span><span className="s">{L(`${w.pcs} पीस`, `${w.pcs} pcs`)}</span></button>
-      <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन मिले", "Received, last 7 days")}</span><span className="v num">{R(w.recv)}</span><span className="s">{L(`${w.np} बार`, `${w.np} payments`)}</span></button>
+      <button type="button" onClick={() => p.go("money")}><span className="l">{L("कुल बाकी", "Total due")}</span><span className="v num acc">{dueText(p.view)}</span><span className="s">{L(`${dues.length} बैच में`, dues.length === 1 ? "on 1 batch" : `on ${dues.length} batches`)}</span></button>
+      <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन कमाई", "Earned, last 7 days")}</span><span className="v num">{fig(p.view, w.earn)}</span><span className="s">{L(`${w.pcs} पीस`, `${w.pcs} pcs`)}</span></button>
+      <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन मिले", "Received, last 7 days")}</span><span className="v num">{fig(p.view, w.recv)}</span><span className="s">{L(`${w.np} बार`, `${w.np} payments`)}</span></button>
       <button type="button" onClick={() => p.go("stock")}><span className="l">{L("माल पास में", "In stock")}</span><span className="v num">{Math.max(st.left, 0)}</span><span className="s">{L("पीस", "pieces")}</span></button>
     </div>
+    <LeftOut view={p.view} />
     {old ? <div className="note"><span><Ic n="clock" s={20} /></span><p>{L(`बैच ${old.batch.id} का `, `Batch ${old.batch.id}: `)}<b className="num">{R(old.due)}</b>{L(` सबसे पुराना बाकी है — ${daysBetween(dayKey(old.batch.createdAt), today())} दिन से।`, ` is your oldest due — ${daysBetween(dayKey(old.batch.createdAt), today())} days.`)}</p>
       <button type="button" className="link" onClick={() => p.pick(old.batch.id)}>{L("देखें", "View")}</button></div> : null}
     <div className="grid2" style={{ marginTop: 16 }}>
@@ -127,18 +144,19 @@ function Money(p: ScreenProps) {
     <div className="whead"><h1>{L("हिसाब", "Money")}</h1><button type="button" className="ibtn b" aria-label={L("हिसाब सुनें", "Hear summary")}
       onClick={() => p.actions.announce(L("पिछले 7 दिन", "Last 7 days"), L(`पिछले 7 दिन में आपके हिसाब से ${R(l7.earn)} की कमाई, ${R(l7.recv)} मिले।`, `In the last 7 days, by your account, you earned ${R(l7.earn)} and received ${R(l7.recv)}.`))}><Ic n="spk" /></button></div>
     <div className="grid2"><div>
-      <div className="card pad"><div className="k-lbl">{L(`${monthName(today(), lang)} की कमाई`, `${monthName(today(), lang)} earnings`)}</div><div className="k-big num">{R(ms.earn)}</div><div className="k-sub">{L("आपके बताए रेट से", "At the rates you told")}</div>
+      <div className="card pad"><div className="k-lbl">{L(`${monthName(today(), lang)} की कमाई`, `${monthName(today(), lang)} earnings`)}</div><div className="k-big num">{fig(p.view, ms.earn)}</div><div className="k-sub">{L("आपके बताए रेट से", "At the rates you told")}</div>
         <div className="pbar" role="img" aria-label={`${ms.pct}%`}><i style={{ width: `${ms.pct}%` }} /></div>
         <div className="k-sub" style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 8 }}>
-          <span>{L("मिले", "Received")} <b className="num" style={{ color: "var(--ink)" }}>{R(ms.recv)}</b></span>
-          <span>{L("कुल बाकी", "Total due")} <b className="num" style={{ color: "var(--e800)" }}>{R(total?.paise ?? 0)}</b></span></div></div>
+          <span>{L("मिले", "Received")} <b className="num" style={{ color: "var(--ink)" }}>{fig(p.view, ms.recv)}</b></span>
+          <span>{L("कुल बाकी", "Total due")} <b className="num" style={{ color: "var(--e800)" }}>{dueText(p.view)}</b></span></div></div>
       <div className="card cc" style={{ marginTop: 16 }}><div className="ch"><h3>{L("हर हफ़्ते: कमाई और मिले", "Each week: earned and received")}</h3><Legend /></div>
         <div className="wkd" aria-live="polite">{wkd}</div><WeeksChart view={p.view} full week={week} onWeek={setWeek} /><p className="hint">{L("किसी हफ़्ते को छूकर देखें।", "Tap a week to see its numbers.")}</p></div>
     </div><div>
       <div className="card stats" style={{ "--n": 2 } as CSSProperties}><div><span className="l">{L("औसत रेट", "Average rate")}</span><span className="v num">{ms.avgRate === null ? "—" : R(ms.avgRate)}</span><span className="s">{L(`हर पीस · ${ms.pcs} पीस`, `per piece · ${ms.pcs} pcs`)}</span></div>
         <div><span className="l">{L("रिजेक्ट पीस", "Rejected pieces")}</span><span className="v num" style={{ color: "var(--rj)" }}>{ms.rej}</span><span className="s">{L("पैसे नहीं काटे गए", "No money deducted")}</span></div></div>
       <div className="sec-h"><h2>{L("किसका कितना बाकी", "Still due")}</h2><span className="legend">{L("पुराना पहले", "Oldest first")}</span></div>
-      <div className="lc">{dues.length ? null : <div className="li" style={{ color: "var(--ok)" }}><Ic n="chev" s={18} /> {L("सब पैसा मिल गया — कुछ बाकी नहीं।", "Everything is paid — nothing due.")}</div>}
+      <LeftOut view={p.view} />
+      <div className="lc">{dues.length || dueText(p.view) === "—" ? null : <div className="li" style={{ color: "var(--ok)" }}><Ic n="chev" s={18} /> {L("सब पैसा मिल गया — कुछ बाकी नहीं।", "Everything is paid — nothing due.")}</div>}
         {dues.map(({ batch: b, due }) => { const d = daysBetween(dayKey(b.createdAt), today()), name = p.view.contractors[b.id];
           return <button type="button" key={b.id} className="li" onClick={() => p.pick(b.id)}><span className="ic num">{b.id}</span>
             <span className="m"><b>{L(`बैच ${b.id}`, `Batch ${b.id}`)} · <span className="num">{R(due)}</span></b><span>{L(`${dl(dayKey(b.createdAt), lang)} को दिया`, `Handed over ${dl(dayKey(b.createdAt), lang)}`)}{name ? ` · ${name}` : ""}</span></span>
@@ -199,7 +217,7 @@ function Stock(p: ScreenProps) {
   const { lang, L } = useL();
   const bs = batchesOf(p.view), st = stockStats(bs, p.view.stockRecords);
   const ev = [...p.view.stockRecords.map((s) => ({ day: dayKey(s.createdAt), kind: "in" as const, title: L("माल आया", "Stock in"), pcs: s.pieces })),
-    ...st.given.map((b) => ({ day: dayKey(b.createdAt), kind: "out" as const, title: L(`बैच ${b.id} में दिया`, `Given in batch ${b.id}`), pcs: b.pieces }))].sort((a, b) => (a.day < b.day ? 1 : -1));
+    ...st.given.map((b) => ({ day: dayKey(b.createdAt), kind: "out" as const, title: L(`बैच ${b.id} में दिया`, `Given in batch ${b.id}`), pcs: b.pieces }))].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
   return <>
     <div className="whead"><h1>{L("माल", "Stock")}</h1><button type="button" className="ibtn b" aria-label={L("सुनें", "Hear")}
       onClick={() => p.actions.announce(L("माल", "Stock"), L(`आपके हिसाब से अभी ${Math.max(st.left, 0)} पीस माल आपके पास है।`, `By your account you have ${Math.max(st.left, 0)} pieces of stock now.`))}><Ic n="spk" /></button></div>

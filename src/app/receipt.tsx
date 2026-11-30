@@ -1,5 +1,6 @@
 // The design's receipt card: what she said becomes pieces × rate = total − received = due.
 // Figures only from the draft or saved record; a missing one shows "पूछ रहे हैं…", never a guess.
+import { calculate } from "../money";
 import { Ic, R, useL } from "./ui-kit";
 
 export type ChipStatus = "draft" | "saved" | "failed" | "unver";
@@ -39,8 +40,13 @@ const has = (x: number | undefined): x is number => typeof x === "number" && Num
 
 export function Receipt({ v, title, cls = "", chip, date, said, typed, hl, changed, delta, sample, onEdit }: ReceiptProps) {
   const { L } = useL();
-  const g = has(v.pieces) && has(v.ratePaise) && Number.isSafeInteger(v.pieces * v.ratePaise) ? v.pieces * v.ratePaise : null;
-  const full = g !== null && has(v.receivedPaise), r = full ? g - v.receivedPaise! : null;
+  // Gross and due come only from the money lane's calculate(): a draft that doesn't calculate
+  // (received above earned, rejected above pieces, a zero rate) shows "—", never a figure.
+  const base = has(v.pieces) && has(v.ratePaise)
+    ? calculate({ pieces: v.pieces, ratePaise: v.ratePaise, receivedPaise: has(v.receivedPaise) ? v.receivedPaise : 0, rejectedCount: has(v.rejectedCount) ? v.rejectedCount : 0, source: "voice" }) : null;
+  const valid = base?.status === "VALID" ? base.totals : null;
+  const g = valid ? valid.grossPaise : null;
+  const full = g !== null && has(v.receivedPaise), r = full ? valid!.remainingPaise : null;
   const pct = full && g ? Math.min(100, Math.round((v.receivedPaise! / g) * 100)) : 0;
   const row = (k: "pieces" | "rate" | "recv", op: string, label: string, val: string | null, extra?: string) => {
     const c = `rr${hl === k ? " hl" : ""}${changed === k ? " chg" : ""}${val === null ? " miss" : ""}`;

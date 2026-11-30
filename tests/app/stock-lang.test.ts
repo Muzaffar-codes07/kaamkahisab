@@ -59,6 +59,40 @@ describe("stock: read back, explicit 'हाँ', then a verified write", () => 
   });
 });
 
+describe("stock: review fixes", () => {
+  it("a read-back cut off by a newer answer can't be confirmed; the entry is dropped", async () => {
+    const speech = new FakeSpeech(); speech.outcome = "hold";
+    const s = stockPorts(), base = makeRuntime({ speech });
+    const { runtime } = makeRuntime({ speech, store: { ...baseStore(base), listStock: s.listStock, addStock: s.addStock } });
+    runtime.actions.startStock(60, "typed"); await Promise.resolve();
+    speech.outcome = "resolve";
+    runtime.actions.queryTotal(); await runtime.idle();
+    expect(runtime.view().stock.status).toBe("idle");
+    runtime.actions.confirmStock();
+    expect(s.addStock).not.toHaveBeenCalled();
+  });
+  it("after a failed save, the entry is read back again before a new 'हाँ' can write it", async () => {
+    let fail = true;
+    const s = stockPorts(), base = makeRuntime();
+    const addStock = vi.fn((p: number, src: "voice" | "typed", op: string): AddStockResult => (fail ? { status: "UNAVAILABLE", reason: "test" } : s.addStock(p, src, op)));
+    const { runtime, speech } = makeRuntime({ store: { ...baseStore(base), listStock: s.listStock, addStock } });
+    runtime.actions.startStock(30, "typed"); await runtime.idle();
+    runtime.actions.confirmStock(); await runtime.idle();
+    expect(runtime.view().stock.status).toBe("failed");
+    runtime.actions.confirmStock(); expect(addStock).toHaveBeenCalledOnce(); // no write straight from "failed"
+    fail = false; runtime.actions.retryStock(); await runtime.idle();
+    expect(speech.spoken.filter((t) => t.includes("30 पीस माल आया"))).toHaveLength(2);
+    runtime.actions.confirmStock(); await runtime.idle();
+    expect(runtime.view().stock.status).toBe("saved");
+    expect(addStock.mock.calls[1]?.[2]).toBe(addStock.mock.calls[0]?.[2]); // the same operation id
+  });
+  it("more pieces than the store accepts are refused before any read-back", () => {
+    const { runtime } = makeRuntime();
+    runtime.actions.startStock(2_000_000, "typed");
+    expect(runtime.view().stock.status).toBe("idle"); expect(runtime.view().notice?.text).toContain("दस लाख");
+  });
+});
+
 describe("English: screen language changes the reply text and the voice", () => {
   it("replies use the English text and an English voice; Hindi again when switched back", async () => {
     const formatReplyEn = vi.fn((id: string) => `EN ${id}`);

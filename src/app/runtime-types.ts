@@ -136,6 +136,8 @@ export interface AppActions {
   /** Stock: start an entry (read back first), confirm it, discard it, or close a saved one. */
   readonly startStock: (pieces: number, source: "voice" | "typed") => void;
   readonly confirmStock: () => void;
+  /** After a failed save: read the entry back again before a new "हाँ". */
+  readonly retryStock: () => void;
   readonly cancelStock: () => void;
   readonly closeStock: () => void;
   /** Answers "दिए या आए?" with "दिए": the open pieces become a handed-over batch, as if spoken. */

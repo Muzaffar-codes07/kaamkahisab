@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { rupeesToPaise, wholeCount } from "./keypad";
 import { useL } from "./ui-kit";
 
-export type KeyField = "pieces" | "rate" | "recv" | "stock";
+export type KeyField = "pieces" | "rate" | "recv" | "rej" | "stock";
 export interface KeypadState {
   readonly field: KeyField;
   readonly label: string;
@@ -19,7 +19,7 @@ export function keypadValue(k: KeypadState): number | null {
   if (k.val === "" || k.val === ".") return null;
   const n = unitOf(k.field) === "₹" ? rupeesToPaise(k.val) : wholeCount(k.val);
   if (n === null || !Number.isSafeInteger(n)) return null;
-  return k.field === "recv" ? n : n > 0 ? n : null; // only "received" may be zero
+  return k.field === "recv" || k.field === "rej" ? n : n > 0 ? n : null; // only received and rejected may be zero
 }
 
 /** One key press; returns the next state (the sheet never accepts more than 7 digits or 2 decimals). */

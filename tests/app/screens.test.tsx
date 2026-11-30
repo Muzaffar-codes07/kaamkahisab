@@ -3,7 +3,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AppScreen } from "../../src/app/App";
 import { keypadValue, pressKey, type KeypadState } from "../../src/app/keypad-sheet";
-import { lastDays, paymentsOf, stockStats, weekStats } from "../../src/app/ledger";
+import { lastDays, monthStats, paymentsOf, stockStats, weekStats } from "../../src/app/ledger";
 import { Receipt } from "../../src/app/receipt";
 import type { AppView, Caption } from "../../src/app/runtime";
 import { LangContext, R } from "../../src/app/ui-kit";
@@ -139,5 +139,38 @@ describe("final design: keypad and figures", () => {
     expect(weekStats([b], "2026-11-30")).toHaveLength(6);
     expect(stockStats([b], [{ id: "1", opId: "o", pieces: 60, source: "typed", createdAt: "2026-11-20T09:00:00.000Z" }])).toMatchObject({ inPcs: 60, outPcs: 20, left: 40 });
     expect(R(650)).toBe("₹6.50"); expect(R(120000)).toBe("₹1,200"); expect(R(undefined)).toBe("—");
+  });
+});
+
+describe("final design: review fixes", () => {
+  it("a draft that doesn't calculate shows '—', never a figure (₹200 received on ₹120 earned)", () => {
+    const out = renderToString(<Receipt v={{ pieces: 20, ratePaise: 600, receivedPaise: 20000 }} title="नया काम" />).replace(/<!--.*?-->/g, "");
+    expect(out).not.toContain("−₹80"); expect(out).not.toContain("₹120"); expect(out).toContain("—");
+    const rejectedTooMany = renderToString(<Receipt v={{ pieces: 2, ratePaise: 600, receivedPaise: 0, rejectedCount: 5 }} title="x" />);
+    expect(rejectedTooMany).not.toContain("₹12");
+  });
+  it("an unreadable store shows '—' and says so, never ₹0 or 'all paid'", () => {
+    const out = html(viewFor("IDLE", { batches: { status: "UNREADABLE", reason: "test" } }), { desk: true });
+    expect(out).not.toContain("₹0"); expect(out).toContain("हिसाब पढ़ा नहीं जा सका");
+  });
+  it("a sum past exact paise is '—' (null), never a dropped amount", () => {
+    const huge = (id: string) => ({ ...savedBatch(id, { pieces: 1, rejectedCount: 0, ratePaise: 5_000_000_000_000_000, receivedPaise: 0, source: "voice" }), createdAt: "2026-11-29T09:00:00.000Z" });
+    expect(monthStats([huge("1"), huge("2")], "2026-11-30").earn).toBeNull();
+    expect(lastDays([huge("1"), huge("2")], "2026-11-30").earn).toBeNull();
+  });
+  it("no 'listening' while the mic is off, even if the workflow still says LISTENING", () => {
+    const out = html(viewFor("LISTENING", { listening: false }));
+    expect(out).not.toContain("बोलिए, फिर रोकें दबाइए"); expect(out).toContain("आज कौनसा काम दिया?");
+  });
+  it("with a draft open and no question the keypad can answer, the desktop keypad button is disabled", () => {
+    const amend = { kind: "add_payment", target: { kind: "selected", batchId: "3" }, baseRevision: 1, paymentDeltaPaise: 5000, values: { ...P01, rejectedCount: 0, source: "voice" } } as const;
+    const out = html(viewFor("AWAITING_CONFIRM", {}, { draft: amend, draftRevision: 2, confirmationRevision: 2 }), { desk: true });
+    expect(out).toMatch(/<button[^>]*class="ibtn b"[^>]*disabled[^>]*aria-label="कीपैड से लिखें"/);
+  });
+  it("a rejected-pieces question can be answered with the keypad", () => {
+    const amend = { kind: "set_rejected", target: { kind: "selected", batchId: "3" }, baseRevision: 1, paymentDeltaPaise: null, values: { ...P01, rejectedCount: 0, source: "voice" } } as const;
+    const out = html(viewFor("DRAFT", { captions: [caption("clarify_field", { field: "rejectedCount", reason: "missing" }, "कितने पीस रिजेक्ट हुए?")] }, { draft: amend, requestedField: "rejectedCount" }));
+    expect(out).toContain("कीपैड से बताएँ");
+    expect(keypadValue({ field: "rej", label: "", val: "0" })).toBe(0);
   });
 });

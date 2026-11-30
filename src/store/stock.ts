@@ -64,7 +64,10 @@ export function addStock(pieces: number, source: "voice" | "typed", opId: string
     const existing = listStock();
     const same = existing.find((r) => r.opId === opId);
     if (same) return same.pieces === pieces ? { status: "SAVED", record: same } : { status: "INVALID", reason: "This operation was saved with other pieces." };
-    const id = String(existing.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0) + 1);
+    // The next id counts every stock key, readable or not, so a corrupt record is never overwritten.
+    let max = 0;
+    for (let i = 0, n = storage.length; i < n; i += 1) { const key = storage.key(i); if (key?.startsWith(prefix)) max = Math.max(max, Number(key.slice(prefix.length)) || 0); }
+    const id = String(max + 1);
     const record: StockRecord = { id, opId, pieces, source, createdAt: now.toISOString() };
     const serialized = JSON.stringify(record);
     storage.setItem(prefix + id, serialized);

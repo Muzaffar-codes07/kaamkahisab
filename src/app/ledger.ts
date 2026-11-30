@@ -23,7 +23,9 @@ export function paymentsOf(b: Batch): Payment[] {
   return out;
 }
 
-const safeAdd = (a: number, b: number) => (Number.isSafeInteger(a + b) ? a + b : a);
+/** Exact sums: once a sum leaves the exact integer range it is null ("—"), never a wrong figure. */
+export type Sum = number | null;
+const safeAdd = (a: Sum, b: number): Sum => (a !== null && Number.isSafeInteger(a + b) ? a + b : null);
 
 export function dueBatches(batches: readonly Batch[]): { readonly batch: Batch; readonly due: number }[] {
   return batches.map((batch) => ({ batch, due: totalsOf(batch)?.remainingPaise ?? 0 })).filter((x) => x.due > 0)
@@ -32,7 +34,7 @@ export function dueBatches(batches: readonly Batch[]): { readonly batch: Batch; 
 
 export function lastDays(batches: readonly Batch[], today: string, days = 7) {
   const from = addDays(today, -(days - 1)), inRange = (d: string) => d >= from && d <= today;
-  let earn = 0, recv = 0, np = 0, pcs = 0, n = 0;
+  let earn: Sum = 0, recv: Sum = 0, np = 0, pcs = 0, n = 0;
   for (const b of batches) {
     const t = totalsOf(b);
     if (inRange(dayKey(b.createdAt))) { n += 1; pcs += b.pieces; if (t) earn = safeAdd(earn, t.grossPaise); }
@@ -46,7 +48,7 @@ export function weekStats(batches: readonly Batch[], today: string) {
   const d = new Date(`${today}T00:00:00Z`), monday = addDays(today, -((d.getUTCDay() + 6) % 7));
   return [5, 4, 3, 2, 1, 0].map((k) => {
     const ws = addDays(monday, -7 * k), we = addDays(ws, 6), inRange = (x: string) => x >= ws && x <= we;
-    let earn = 0, recv = 0, pcs = 0;
+    let earn: Sum = 0, recv: Sum = 0, pcs = 0;
     for (const b of batches) {
       if (inRange(dayKey(b.createdAt))) { pcs += b.pieces; earn = safeAdd(earn, totalsOf(b)?.grossPaise ?? 0); }
       for (const p of paymentsOf(b)) if (inRange(p.day)) recv = safeAdd(recv, p.paise);
@@ -57,15 +59,15 @@ export function weekStats(batches: readonly Batch[], today: string) {
 
 export function monthStats(batches: readonly Batch[], today: string) {
   const month = today.slice(0, 7);
-  let earn = 0, recv = 0, all = 0, allRecv = 0, pcs = 0, rej = 0;
+  let earn: Sum = 0, recv: Sum = 0, all: Sum = 0, allRecv: Sum = 0, pcs = 0, validPcs = 0, rej = 0;
   for (const b of batches) {
     const t = totalsOf(b);
     pcs += b.pieces; rej += b.rejectedCount;
-    if (t) { all = safeAdd(all, t.grossPaise); allRecv = safeAdd(allRecv, b.receivedPaise); }
+    if (t) { all = safeAdd(all, t.grossPaise); allRecv = safeAdd(allRecv, b.receivedPaise); validPcs += b.pieces; }
     if (dayKey(b.createdAt).slice(0, 7) === month && t) earn = safeAdd(earn, t.grossPaise);
     for (const p of paymentsOf(b)) if (p.day.slice(0, 7) === month) recv = safeAdd(recv, p.paise);
   }
-  return { earn, recv, pct: all ? Math.min(100, Math.round((allRecv / all) * 100)) : 0, avgRate: pcs ? Math.round(all / pcs) : null, pcs, rej };
+  return { earn, recv, pct: all && allRecv !== null ? Math.min(100, Math.round((allRecv / all) * 100)) : 0, avgRate: all !== null && validPcs ? Math.round(all / validPcs) : null, pcs, rej };
 }
 
 export function stockStats(batches: readonly Batch[], stock: readonly StockRecord[]) {

@@ -9,10 +9,15 @@ import type { AppView, Lang, StockFlow } from "./runtime-types";
 export interface SideFlowContext {
   readonly view: () => AppView;
   readonly update: (patch: Partial<AppView>) => void;
-  /** Speaks after anything already queued; false when it couldn't be spoken. */
-  readonly speak: (text: string) => Promise<boolean>;
+  /** Speaks after anything already queued: "cut" when a newer turn interrupted it, "novoice" when
+   * there is no voice to speak with (she then confirms from the screen). */
+  readonly speak: (text: string) => Promise<"spoken" | "novoice" | "cut">;
   /** True while the workflow is reading back or saving: no side flow may start then. */
   readonly busy: () => boolean;
+  /** True while a money save or read-back is unresolved: a stock entry may not start then. */
+  readonly stockBlocked: () => boolean;
+  /** Stops what the app is saying now (a newer action takes over). */
+  readonly interrupt: () => void;
   /** Discards an open workflow draft without its spoken "nothing saved" (the entry became stock). */
   readonly dropDraftQuietly: () => void;
   readonly addStock?: (pieces: number, source: "voice" | "typed", opId: string) => AddStockResult;
@@ -21,6 +26,7 @@ export interface SideFlowContext {
 }
 
 const T = (lang: Lang, hi: string, en: string) => (lang === "en" ? en : hi);
+const MAX_STOCK_PIECES = 1_000_000; // the stock store's own limit
 
 export function stockReadbackText(lang: Lang, pieces: number): string {
   return T(lang, `${pieces} पीस माल आया। इससे कमाई नहीं जुड़ेगी। सही है?`, `${pieces} pieces of stock came in. This adds no earnings. Is that right?`);
@@ -37,20 +43,38 @@ export function createSideFlows(ctx: SideFlowContext) {
     void ctx.speak(text);
   }
 
-  function startStock(pieces: number, source: "voice" | "typed"): void {
-    if (ctx.busy() || !Number.isSafeInteger(pieces) || pieces <= 0) return;
-    if (ctx.view().model.draft) ctx.dropDraftQuietly();
-    const mine = ++turn, opId = ctx.newId();
-    set({ status: "readback", pieces, source, opId, reduced: false });
-    void ctx.speak(stockReadbackText(lang(), pieces)).then((spoken) => {
+  /** Reads the entry back; consent opens only if that read-back was not cut off. */
+  function readBack(entry: { pieces: number; source: "voice" | "typed"; opId: string }): void {
+    const mine = ++turn;
+    set({ status: "readback", ...entry, reduced: false });
+    void ctx.speak(stockReadbackText(lang(), entry.pieces)).then((result) => {
       const s = ctx.view().stock;
-      if (mine === turn && s.status === "readback") set({ ...s, status: "confirm", reduced: !spoken });
+      if (mine !== turn || s.status !== "readback") return;
+      if (result === "cut") { set({ status: "idle" }); return; } // a newer action took over
+      set({ ...s, status: "confirm", reduced: result === "novoice" });
     });
+  }
+
+  function startStock(pieces: number, source: "voice" | "typed"): void {
+    if (ctx.stockBlocked() || !Number.isSafeInteger(pieces) || pieces <= 0) return;
+    if (pieces > MAX_STOCK_PIECES) {
+      announce(T(lang(), "इतने पीस एक बार में नहीं लिखे जा सकते", "Too many pieces at once"), T(lang(), "दस लाख से ज़्यादा पीस एक बार में नहीं लिखे जा सकते।", "More than ten lakh pieces can't be recorded at once."));
+      return;
+    }
+    ctx.interrupt();
+    if (ctx.view().model.draft) ctx.dropDraftQuietly();
+    readBack({ pieces, source, opId: ctx.newId() });
+  }
+
+  /** After a failed save the entry is read back again before any new "हाँ" (same operation id). */
+  function retryStock(): void {
+    const s = ctx.view().stock;
+    if (s.status === "failed") readBack({ pieces: s.pieces, source: s.source, opId: s.opId });
   }
 
   function confirmStock(): void {
     const s = ctx.view().stock;
-    if (s.status !== "confirm" && s.status !== "failed") return; // consent only after the read-back
+    if (s.status !== "confirm") return; // consent only after a completed read-back
     set({ ...s, status: "saving" });
     let result: AddStockResult = { status: "UNAVAILABLE", reason: "Stock is not available here." };
     try { if (ctx.addStock) result = ctx.addStock(s.pieces, s.source, s.opId); } catch { /* reported as not saved */ }
@@ -76,8 +100,9 @@ export function createSideFlows(ctx: SideFlowContext) {
   function intercept(parsed: ParseResult): boolean {
     const s = ctx.view().stock, m = ctx.view().model;
     if (s.status === "confirm" || s.status === "failed") {
-      if (parsed.kind === "confirm") { confirmStock(); return true; }
+      if (parsed.kind === "confirm") { if (s.status === "failed") retryStock(); else confirmStock(); return true; }
       if (parsed.kind === "cancel") { cancelStock(); return true; }
+      if (parsed.kind === "replay") { readBack({ pieces: s.pieces, source: s.source, opId: s.opId }); return true; }
       turn += 1; set({ status: "idle" }); // anything else: the stock entry is dropped, the workflow answers
       return false;
     }
@@ -93,7 +118,9 @@ export function createSideFlows(ctx: SideFlowContext) {
   return {
     setLang: (next: Lang) => { if (next === "hi" || next === "en") ctx.update({ lang: next }); },
     announce, clearNotice: () => ctx.update({ notice: null }),
-    startStock, confirmStock, cancelStock, intercept,
+    startStock, confirmStock, retryStock, cancelStock, intercept,
+    /** A newer workflow turn replaces an open stock entry (it was never confirmed). */
+    dropStock: () => { const st = ctx.view().stock.status; if (st === "readback" || st === "confirm" || st === "failed") { turn += 1; set({ status: "idle" }); } },
     closeStock: () => { if (ctx.view().stock.status === "saved") set({ status: "idle" }); },
   };
 }

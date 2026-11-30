@@ -25,7 +25,8 @@ export function flowState(view: AppView): { readonly wf: Wf; readonly stock: boo
   }
   const s = view.model.state;
   if (s === "IDLE" && view.lastError && /not-allowed|service-not-allowed/.test(view.lastError)) return { wf: "MICDENIED", stock: false };
-  return { wf: view.listening ? "LISTENING" : s, stock: false };
+  // The workflow can sit in LISTENING after a turn that heard nothing: the mic is what counts.
+  return { wf: view.listening ? "LISTENING" : s === "LISTENING" ? "IDLE" : s, stock: false };
 }
 
 const PH: Readonly<Record<string, readonly [string, string, string, string]>> = {
@@ -57,6 +58,8 @@ export interface PanelProps {
   readonly demo: boolean;
   readonly mode: "home" | "overlay" | "hidden" | "dock";
   readonly keypadOpen: boolean;
+  /** False while a draft is open that the keypad can't answer (it would land in the wrong field). */
+  readonly keypadUsable: boolean;
   /** Captions of a turn she dismissed with "ठीक है" are not shown again. */
   readonly dismissed: boolean;
   readonly openKeypad: (edit?: "pieces" | "rate" | "recv") => void;
@@ -130,6 +133,8 @@ export function VoicePanel(p: PanelProps) {
     return [greet(new Date(), lang), L("आज कौनसा काम दिया?", "What work did you hand over today?")];
   })();
   const atHome = wf === "IDLE" && !last && !view.notice && !view.heardNothing && !view.interim;
+  // Opening the overlay moves focus to its heading, as in the design.
+  useEffect(() => { if (p.mode === "overlay") document.getElementById("vh")?.focus({ preventScroll: true }); }, [p.mode]);
 
   const busy = micBlocked(view);
   const listening = view.listening;
@@ -191,13 +196,15 @@ export function VoicePanel(p: PanelProps) {
   else if (incoming) x = <div className="chips">
     <button type="button" className="chip-b" onClick={() => actions.answerHandedOver()}>{L("मैंने काम दिया", "I handed over work")}</button>
     <button type="button" className="chip-b" onClick={() => { const n = draft?.values.pieces; if (typeof n === "number") actions.startStock(n, "voice"); }}>{L("मेरे पास माल आया", "Stock came to me")}</button></div>;
-  else if (wf === "SAVE_FAILED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={() => (stock ? actions.confirmStock() : actions.retry())}>{L("फिर से सेव करें", "Save again")}</button><button type="button" className="btn sec" onClick={() => (stock ? actions.cancelStock() : actions.cancel())}>{L("रहने दो", "Leave it")}</button></div>;
+  else if (wf === "SAVE_FAILED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={() => (stock ? actions.retryStock() : actions.retry())}>{L("फिर से सेव करें", "Save again")}</button><button type="button" className="btn sec" onClick={() => (stock ? actions.cancelStock() : actions.cancel())}>{L("रहने दो", "Leave it")}</button></div>;
   else if (wf === "UNVERIFIED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={() => actions.retry()}>{L("जाँचें", "Check")}</button></div>;
   else if (wf === "SAVED") x = <div className="cta stick"><button type="button" className="btn pri" onClick={p.done}>{L("ठीक है", "Done")}</button><button type="button" className="btn sec" disabled={busy} onClick={() => { p.done(); actions.pressTalk(); }}>{L("नया काम", "New work")}</button></div>;
   else if (wf === "MICDENIED") x = <div className="cta"><button type="button" className="btn pri" onClick={() => p.openKeypad()}>{L("कीपैड खोलें", "Open keypad")}</button></div>;
-  else if (wf === "DRAFT" && m.requestedField && !p.keypadOpen && m.requestedField !== "correction_field") x = <div className="cta"><button type="button" className="btn sec" onClick={() => p.openKeypad()}><Ic n="key" s={20} /> {L("कीपैड से बताएँ", "Answer with keypad")}</button></div>;
+  else if (wf === "DRAFT" && m.requestedField && !p.keypadOpen && p.keypadUsable) x = <div className="cta"><button type="button" className="btn sec" onClick={() => p.openKeypad()}><Ic n="key" s={20} /> {L("कीपैड से बताएँ", "Answer with keypad")}</button></div>;
   else if (wf === "IDLE" && !atHome && !view.heardNothing) x = <div className="cta"><button type="button" className="btn pri" onClick={p.done}>{L("ठीक है", "Done")}</button></div>;
   const sims = p.demo && wf === "LISTENING" ? phrases(view, wf) : [];
+  const keypadInstead = wf === "LISTENING" && !draft && !stock
+    ? <div style={{ textAlign: "center", marginTop: 6 }}><button type="button" className="kbtn" onClick={() => { actions.releaseTalk(); p.openKeypad(); }}><Ic n="key" s={20} />{L("बोलने के बजाय कीपैड से लिखें", "Type with keypad instead")}</button></div> : null;
   const simBlock = sims.length ? <div className="sim"><div className="lab">{L("सिम्युलेशन — बोलने की जगह एक वाक्य चुनें", "Simulation — pick a sentence instead of speaking")}</div>
     <div className="row">{sims.map((id) => <button type="button" key={id} className="ph" onClick={() => p.inject(phText(id, lang))}>“{phText(id, lang)}”{phSub(id, lang) ? <small>{phSub(id, lang)}</small> : null}</button>)}</div></div> : null;
 
@@ -213,11 +220,11 @@ export function VoicePanel(p: PanelProps) {
         aria-label={listening ? L("रोकें", "Stop") : L("बोलने के लिए दबाएँ", "Press to speak")}><OrbCanvas mode={orbMode} /></button>
       <div id="vcard">{card}</div>
     </div>
-    <div id="vx">{x}{simBlock}</div>
+    <div id="vx">{x}{simBlock}{keypadInstead}</div>
     {desk ? <div className="vbar"><div className="dctl">
       <button type="button" className={`btn pri${listening ? " live" : ""}`} disabled={busy && !listening} style={{ flex: 1 }} onClick={mic}>
         <Ic n={listening ? "stop" : "mic"} s={22} />{busy && !listening ? (wf === "SAVING" ? L("सेव हो रहा है…", "Saving…") : L("सुना रहे हैं…", "Reading out…")) : listening ? L("रोकें", "Stop") : L("बोलें", "Speak")}</button>
-      <button type="button" className="ibtn b" disabled={busy || wf === "SAVED"} aria-label={L("कीपैड से लिखें", "Type with keypad")} title={L("कीपैड", "Keypad")} onClick={() => p.openKeypad()}><Ic n="key" /></button>
+      <button type="button" className="ibtn b" disabled={busy || wf === "SAVED" || !p.keypadUsable} aria-label={L("कीपैड से लिखें", "Type with keypad")} title={L("कीपैड", "Keypad")} onClick={() => p.openKeypad()}><Ic n="key" /></button>
     </div></div> : null}
   </section>;
 }

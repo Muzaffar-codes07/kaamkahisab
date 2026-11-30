@@ -36,7 +36,8 @@ export function App({ runtime }: { readonly runtime: AppRuntime }) {
 }
 
 type KeyMode = { readonly kind: "create"; readonly got: Readonly<Record<string, number>> } | { readonly kind: "answer" | "edit" | "stock" };
-const FIELD_OF: Readonly<Record<string, "pieces" | "ratePaise" | "receivedPaise">> = { pieces: "pieces", rate: "ratePaise", recv: "receivedPaise" };
+const FIELD_OF: Readonly<Record<string, "pieces" | "ratePaise" | "receivedPaise" | "rejectedCount">> = { pieces: "pieces", rate: "ratePaise", recv: "receivedPaise", rej: "rejectedCount" };
+const ASKED: Readonly<Record<string, KeyField>> = { pieces: "pieces", ratePaise: "rate", receivedPaise: "recv", rejectedCount: "rej" };
 
 /** The whole app for one view. Pure enough to render in Node tests. */
 export function AppScreen({ view, actions, demo = false, inject = () => {}, desk: deskProp }: {
@@ -77,15 +78,17 @@ export function AppScreen({ view, actions, demo = false, inject = () => {}, desk
 
   const labels: Record<KeyField, string> = {
     pieces: L("कितने पीस दिए?", "How many pieces did you hand over?"), rate: L("हर पीस का रेट कितना?", "Rate per piece?"),
-    recv: L("कितने रुपये मिले?", "How much money did you receive?"), stock: L("कितने पीस माल आया?", "How many pieces came in?"),
+    recv: L("कितने रुपये मिले?", "How much money did you receive?"), rej: L("कितने पीस रिजेक्ट हुए?", "How many pieces were rejected?"),
+    stock: L("कितने पीस माल आया?", "How many pieces came in?"),
   };
+  const asked = view.model.draft && view.model.requestedField ? ASKED[view.model.requestedField] ?? null : null, field = asked;
+  const keypadUsable = !view.model.draft || asked !== null;
   const openKeypad = (edit?: "pieces" | "rate" | "recv") => {
     setVoiceOpen(true);
     if (edit) { setKeyMode({ kind: "edit" }); setKeypad({ field: edit, label: labels[edit], val: "", edit: true }); return; }
-    const asked = view.model.draft ? view.model.requestedField : null;
-    const field: KeyField | null = asked === "pieces" ? "pieces" : asked === "ratePaise" ? "rate" : asked === "receivedPaise" ? "recv" : null;
     if (field) { setKeyMode({ kind: "answer" }); setKeypad({ field, label: labels[field], val: "" }); return; }
-    setKeyMode({ kind: "create", got: {} }); setKeypad({ field: "pieces", label: labels.pieces, val: "" });
+    // A new batch only when no draft is open: a typed figure must never land in another draft's field.
+    if (!view.model.draft) { setKeyMode({ kind: "create", got: {} }); setKeypad({ field: "pieces", label: labels.pieces, val: "" }); }
   };
   const openStockKeypad = () => { setVoiceOpen(true); setKeyMode({ kind: "stock" }); setKeypad({ field: "stock", label: labels.stock, val: "" }); };
   const onOk = (value: number) => {
@@ -106,7 +109,7 @@ export function AppScreen({ view, actions, demo = false, inject = () => {}, desk
       <main className="work" id="work" tabIndex={-1}>
         <Workspace screen={screen} view={view} actions={actions} go={go} pick={pick} selected={selected} desk={desk} demo={demo} langToggle={langToggle} openStockKeypad={openStockKeypad} />
       </main>
-      <VoicePanel view={view} actions={actions} desk={desk} demo={demo} mode={mode} keypadOpen={keypad !== null} dismissed={isDismissed}
+      <VoicePanel view={view} actions={actions} desk={desk} demo={demo} mode={mode} keypadOpen={keypad !== null} keypadUsable={keypadUsable} dismissed={isDismissed}
         openKeypad={openKeypad} go={go} done={done} close={done} inject={inject} home={home} langToggle={langToggle} />
     </div>
     {desk ? null : <TabBar view={view} actions={actions} screen={screen} overlay={mode === "overlay"} go={go} />}

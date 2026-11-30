@@ -130,7 +130,12 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     // A new turn replaces the captions. The "no voice" notice is added under the read-back it
     // belongs to instead: in reduced mode she confirms by reading that caption.
     const newTurn = replies.some((r) => r.reply.replyId !== "tts_unavailable");
-    if (newTurn) interruptOutput();
+    // The quiet drop of a draft that became stock is not a new turn for speech: it must not cut the
+    // stock read-back that replaced it.
+    const quietTurn = quietCancel && replies.length > 0 && replies.every((r) => r.reply.replyId === "cancelled");
+    if (newTurn && !quietTurn) interruptOutput();
+    // A workflow answer replaces an unconfirmed stock entry.
+    if (newTurn && !quietTurn) side.dropStock();
     update({
       model: result.model, ...(newTurn ? { captions: [] } : {}),
       ...(event.type === "readback_completed" && result.model.state === "AWAITING_CONFIRM" ? { reducedFunction: event.reducedFunction } : {}),
@@ -366,6 +371,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   }
   function pressTalk(): void {
     if (disposed || activeSession || blocked()) return;
+    if (view.lastError) update({ lastError: null }); // a new press starts clean
     if (!view.capabilities.recognition) { handleSpeechEvent({ type: "error", message: "Speech recognition unavailable" }); return; }
     const purpose = view.model.state === "AWAITING_CONFIRM" ? "confirm" : view.model.requestedField ? "clarify" : view.model.draft ? "amend" : "create";
     dispatch({ type: "listen", purpose });
@@ -383,12 +389,24 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let quietCancel = false, sideSeq = 0;
   const side = createSideFlows({
     view: () => view, update, busy: () => blocked() || view.model.state === "SAVING",
-    speak: (text) => { let spoken = false; const run = speechChain.then(async () => { if (!disposed) spoken = await speak(text); }); speechChain = run; return run.then(() => spoken); },
+    speak: (text) => {
+      const myTurn = turn;
+      let result: "spoken" | "novoice" | "cut" = "cut";
+      const run = speechChain.then(async () => {
+        if (disposed || myTurn !== turn) return;
+        const ok = await speak(text);
+        result = ok ? "spoken" : myTurn !== turn ? "cut" : "novoice";
+      });
+      speechChain = run;
+      return run.then(() => result);
+    },
+    stockBlocked: () => ["READBACK", "SAVING", "UNVERIFIED"].includes(view.model.state) || view.model.suspended,
+    interrupt: interruptOutput,
     // The flag is cleared by say() when that cancel's "cancelled" reply arrives (it may be queued).
     dropDraftQuietly: () => { quietCancel = true; dispatch({ type: "parsed", result: { kind: "cancel" } }); },
     addStock: ports.store.addStock, refresh: refreshBatches, newId: () => `stock-${Date.now()}-${++sideSeq}`,
   });
-  const { intercept: _intercept, ...sideActions } = side;
+  const { intercept: _intercept, dropStock: _drop, ...sideActions } = side;
   const actions: AppActions = {
     pressTalk,
     releaseTalk: () => { if (!disposed) stopMic(); },

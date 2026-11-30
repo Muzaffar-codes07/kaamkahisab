@@ -119,7 +119,7 @@ export function formatReplyEn(replyId: ReplyId, values: ReplyValues): string {
     case "clarify_field": return clarify(v);
     case "unsupported_rate_basis": return typeof v.basis === "string" && Object.hasOwn(BASIS, v.basis) ? BASIS[v.basis]! : BASIS.unknown!;
     case "incoming_or_handed_over": return "Did you hand these pieces over, or did they come to you?";
-    case "incoming_not_supported": return "Only pieces you handed over make a batch. Pieces that came in are stock.";
+    case "incoming_not_supported": return "Only pieces you handed over are recorded as a batch. No batch was made from the pieces that came in.";
     case "not_understood": return "Sorry, I didn't understand. Please say it again.";
     case "saved": return count(v, "remainingPaise") === undefined ? "Saved." : sentences("Saved.", remaining(v, `${batchName(v)}: `));
     case "save_failed": return "Not saved. Your entry is only on the screen for now.";
