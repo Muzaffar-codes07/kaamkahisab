@@ -29,6 +29,30 @@ export function batchStatement(batch: Batch, contractor?: string): string {
   return lines.join("\n");
 }
 
+/** One line per batch for a contractor's full statement. */
+function batchLine(batch: Batch): string {
+  const remaining = remainingOf(batch), date = hindiDate(batch.createdAt);
+  const head = `बैच ${batch.id}${date ? ` · ${date}` : ""}`;
+  if (remaining === null) return `${head}: हिसाब जाँच में सही नहीं निकला, जोड़ में शामिल नहीं`;
+  const rejected = batch.rejectedCount > 0 ? `, रिजेक्ट ${batch.rejectedCount} पीस (पैसे नहीं कटे)` : "";
+  return `${head}: ${batch.pieces} पीस × ${formatPaise(batch.ratePaise)} = ${formatPaise(batch.pieces * batch.ratePaise)}, मिले ${formatPaise(batch.receivedPaise)}, बाकी ${formatPaise(remaining)}${rejected}`;
+}
+
+/** Every batch she gave this contractor's name, oldest first, and the total he still owes.
+ * Figures only from the saved records; a batch that doesn't calculate is listed but never added. */
+export function contractorStatement(name: string, batches: readonly Batch[], contractors: Readonly<Record<string, string>>): { readonly text: string; readonly count: number; readonly owedPaise: number } {
+  const mine = batches.filter((b) => contractors[b.id] === name)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  let owedPaise = 0, counted = 0;
+  for (const batch of mine) {
+    const remaining = remainingOf(batch);
+    if (remaining !== null) { owedPaise += remaining; counted += 1; }
+  }
+  const lines = [`KaamKaHisab · ${name} का हिसाब`, ...mine.map(batchLine),
+    `कुल बाकी: ${formatPaise(owedPaise)} (${counted} बैच)`];
+  return { text: lines.join("\n"), count: mine.length, owedPaise };
+}
+
 type Browser = {
   readonly navigator?: { share?: (data: { title?: string; text?: string }) => Promise<void>; clipboard?: { writeText: (text: string) => Promise<void> } };
   readonly open?: (url: string, target?: string, features?: string) => unknown;
@@ -79,18 +103,10 @@ function ContractorField({ batchId, current, known, onSave }: {
     onSubmit={() => setNote(contractorNote(onSave(batchId, text)))} />;
 }
 
-export function ShareBatch({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "setContractor"> }) {
+/** "WhatsApp पर भेजें" and "कॉपी करें" for one statement, with what happened in plain Hindi. */
+function ShareButtons({ text }: { readonly text: string }) {
   const [note, setNote] = useState<string | null>(null);
-  const list = view.batches, id = view.model.selectedBatchId;
-  const batch = list?.status === "READABLE" && id ? list.batches.find((b) => b.id === id) : undefined;
-  if (!batch) return null;
-  const contractor = view.contractors[batch.id];
-  const known = [...new Set(Object.values(view.contractors))].sort((a, b) => a.localeCompare(b, "hi"));
-  const text = batchStatement(batch, contractor);
-  return <section className="share-batch" aria-labelledby="share-heading">
-    <h2 id="share-heading">बैच {batch.id} का हिसाब</h2>
-    <ContractorField key={batch.id} batchId={batch.id} current={contractor} known={known} onSave={actions.setContractor} />
-    <pre className="statement" lang="hi">{text}</pre>
+  return <>
     <div className="share-actions">
       <button type="button" onClick={() => { void shareStatement(text).then((r) => setNote(r === "cancelled" ? null : "भेजने के लिए खुल गया।")); }}>WhatsApp पर भेजें</button>
       <button type="button" onClick={() => {
@@ -100,6 +116,35 @@ export function ShareBatch({ view, actions }: { readonly view: AppView; readonly
       }}>कॉपी करें</button>
     </div>
     {note ? <p role="status">{note}</p> : null}
+  </>;
+}
+
+/** The whole account with one contractor: proof she can send him in a dispute. */
+export function ContractorAccount({ name, batches, contractors }: {
+  readonly name: string; readonly batches: readonly Batch[]; readonly contractors: Readonly<Record<string, string>>;
+}) {
+  const statement = contractorStatement(name, batches, contractors);
+  return <div className="contractor-account">
+    <h3>{name} का पूरा हिसाब</h3>
+    <p className="account-total"><span>{statement.count} बैच</span><strong>कुल बाकी {formatPaise(statement.owedPaise)}</strong></p>
+    <details><summary>भेजने से पहले देखिए</summary><pre className="statement" lang="hi">{statement.text}</pre></details>
+    <ShareButtons text={statement.text} />
+  </div>;
+}
+
+export function ShareBatch({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "setContractor"> }) {
+  const list = view.batches, id = view.model.selectedBatchId;
+  const batch = list?.status === "READABLE" && id ? list.batches.find((b) => b.id === id) : undefined;
+  if (!batch || list?.status !== "READABLE") return null;
+  const contractor = view.contractors[batch.id];
+  const known = [...new Set(Object.values(view.contractors))].sort((a, b) => a.localeCompare(b, "hi"));
+  const text = batchStatement(batch, contractor);
+  return <section className="share-batch" aria-labelledby="share-heading">
+    <h2 id="share-heading">बैच {batch.id} का हिसाब</h2>
+    <ContractorField key={batch.id} batchId={batch.id} current={contractor} known={known} onSave={actions.setContractor} />
+    <pre className="statement" lang="hi">{text}</pre>
+    <ShareButtons text={text} />
+    {contractor ? <ContractorAccount name={contractor} batches={list.batches} contractors={view.contractors} /> : null}
   </section>;
 }
 

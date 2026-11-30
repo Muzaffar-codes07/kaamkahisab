@@ -1,6 +1,6 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { batchStatement, ContractorForm, contractorNote, restoreMessage, shareStatement, ShareBatch } from "../../src/app/records-tools";
+import { batchStatement, ContractorForm, contractorNote, contractorStatement, restoreMessage, shareStatement, ShareBatch } from "../../src/app/records-tools";
 import type { AppView } from "../../src/app/runtime";
 import { makeRuntime } from "./fakes";
 import { P01, fakeDeps, savedBatch } from "../workflow/fakes";
@@ -114,5 +114,35 @@ describe("who gave the work", () => {
   });
   it("without name support in the store, saving a name says so instead of throwing", () => {
     expect(makeRuntime().runtime.actions.setContractor("3", "x")).toBe("UNAVAILABLE");
+  });
+});
+
+describe("a contractor's full account", () => {
+  const at = (id: string, day: string, values: { pieces?: number; ratePaise?: number; receivedPaise?: number; rejectedCount?: number } = {}) =>
+    ({ ...savedBatch(id, { ...P01, rejectedCount: 0, source: "voice", ...values }), createdAt: `2026-11-${day}T09:00:00.000Z` });
+  const b1 = at("1", "27"), b2 = at("2", "28", { pieces: 50, ratePaise: 450, receivedPaise: 10000, rejectedCount: 2 }), b3 = at("3", "29", { pieces: 30, ratePaise: 700, receivedPaise: 0 });
+  const broken = at("4", "30", { pieces: 1, ratePaise: 100, receivedPaise: 500 }); // received more than earned: doesn't calculate
+  const names = { 1: "रमेश सेठ", 2: "सलमा बी", 3: "रमेश सेठ", 4: "रमेश सेठ" };
+  it("lists only his batches, oldest first, and adds what he still owes", () => {
+    const { text, count, owedPaise } = contractorStatement("रमेश सेठ", [b3, b2, broken, b1], names);
+    expect(count).toBe(3); expect(owedPaise).toBe(8000 + 21000);
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("KaamKaHisab · रमेश सेठ का हिसाब");
+    expect(lines[1]).toMatch(/^बैच 1 · .*: 20 पीस × ₹6 = ₹120, मिले ₹40, बाकी ₹80$/);
+    expect(lines[2]).toMatch(/^बैच 3 · .*: 30 पीस × ₹7 = ₹210, मिले ₹0, बाकी ₹210$/);
+    expect(lines[3]).toMatch(/^बैच 4 · .*: हिसाब जाँच में सही नहीं निकला, जोड़ में शामिल नहीं$/);
+    expect(lines[4]).toBe("कुल बाकी: ₹290 (2 बैच)");
+    expect(text).not.toContain("सलमा");
+  });
+  it("rejected pieces are noted without any deduction", () => {
+    expect(contractorStatement("सलमा बी", [b2], names).text).toContain("50 पीस × ₹4.50 = ₹225, मिले ₹100, बाकी ₹125, रिजेक्ट 2 पीस (पैसे नहीं कटे)");
+  });
+  it("a named batch shows the contractor's whole account with its own share button; an unnamed one doesn't", () => {
+    const batches = { status: "READABLE" as const, batches: [b1, b2, b3], unreadable: [] };
+    const out = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: names }} actions={named} />).replace(/<!--.*?-->/g, "");
+    expect(out).toContain("रमेश सेठ का पूरा हिसाब"); expect(out).toContain("कुल बाकी ₹290");
+    expect(out.split("WhatsApp पर भेजें").length - 1).toBe(2); expect(out).toContain("KaamKaHisab · रमेश सेठ का हिसाब");
+    const plain = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: {} }} actions={named} />);
+    expect(plain).not.toContain("पूरा हिसाब");
   });
 });
