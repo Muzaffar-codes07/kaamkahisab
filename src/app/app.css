@@ -297,6 +297,14 @@ details.fold summary{cursor:pointer;font-weight:600;font-size:15px;min-height:40
 .privacy{font-size:13px;line-height:1.5;color:var(--ink3);margin:12px 2px 0}
 .banner details{margin-top:4px;font-size:13px}
 .banner code{font-size:12px;word-break:break-word}
+/* The sphere stays put in every state: the heading and caption keep a fixed two-line height (longer
+   text is clamped; every reply is also spoken), and notices sit below the sphere. */
+.vhead .vtext{display:flex;flex-direction:column;justify-content:center;min-height:calc(clamp(23px,6vw,27px)*2.6 + clamp(17px,4.6vw,19px)*3 + 4px)}
+.vhead h1,.vhead p{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.vhead h1{-webkit-line-clamp:2;line-clamp:2}
+.vhead p{-webkit-line-clamp:2;line-clamp:2;min-height:0}
+.vban{width:100%}
+.vban .banner{margin-top:0}
 /* push-to-talk buttons: holding must not select text, scroll, zoom or open the long-press menu */
 .ptt{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 details.sim summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center}

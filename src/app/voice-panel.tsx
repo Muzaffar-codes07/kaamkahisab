@@ -54,6 +54,15 @@ function phrases(view: AppView, wf: Wf): string[] {
   return wf === "IDLE" ? ["create", "missing", "aaye", "weekq", "stockq", "total", "query", "pay3", "rej"] : [];
 }
 
+/** A long spoken reply shown the design's way: its first sentence as the heading, the rest as the
+ * caption (the whole reply is also spoken). */
+export function splitReply(text: string): [string, string] {
+  const m = /^(.{6,}?[?।!.])\s+(\S[\s\S]*)$/u.exec(text.trim());
+  return m ? [m[1]!, m[2]!] : [text, ""];
+}
+/** The newest words while she speaks (the caption keeps a fixed height). */
+const tail = (text: string) => (text.length > 60 ? `…${text.slice(-60)}` : text);
+
 export interface PanelProps {
   readonly view: AppView;
   readonly actions: AppActions;
@@ -110,7 +119,7 @@ export function VoicePanel(p: PanelProps) {
   const infoBatch = wf === "IDLE" && last && ["query_balance", "explain_gross", "explain_received", "explain_remaining", "rejected_count"].includes(last.replyId)
     ? batches.find((b) => b.id === String(last.values.batchId ?? "")) : undefined;
   const [head, cap] = ((): [string, string] => {
-    if (view.interim) return [L("सुन रहे हैं…", "Listening…"), view.interim];
+    if (view.interim) return [L("सुन रहे हैं…", "Listening…"), tail(view.interim)];
     if (wf === "LISTENING") return [L("सुन रहे हैं…", "Listening…"), L("बोलिए, फिर बटन छोड़िए", "Speak, then let go")];
     if (wf === "READBACK") return [L("पढ़कर सुना रहे हैं", "Reading it back"), stock ? "" : last?.text ?? ""];
     if (wf === "AWAITING_CONFIRM") return [L("सही है?", "Is this right?"), L("“हाँ” बोलें, या जो गलत है वो बताएँ", "Say “haan”, or say what is wrong")];
@@ -124,7 +133,7 @@ export function VoicePanel(p: PanelProps) {
     if (wf === "UNVERIFIED") return [L("पक्का नहीं", "Not sure"), L("दोबारा करने से पहले जाँचना ज़रूरी है", "We must check before trying again")];
     if (wf === "MICDENIED") return [L("माइक बंद है", "Microphone is off"), L("कीपैड से लिखें, या ब्राउज़र में माइक चालू करें", "Use the keypad, or allow the mic in the browser")];
     if (view.notice) return [view.notice.head, view.notice.text];
-    if (wf === "DRAFT" && last) return [last.text, L("बोलकर या कीपैड से बताइए", "Say it, or use the keypad")];
+    if (wf === "DRAFT" && last) { const [h, rest] = splitReply(last.text); return [h, rest || L("बोलकर या कीपैड से बताइए", "Say it, or use the keypad")]; }
     if (infoBatch && last) {
       if (last.replyId === "query_balance") return [L(`बैच ${infoBatch.id}: ${R(Number(last.values.remainingPaise))} बाकी`, `Batch ${infoBatch.id}: ${R(Number(last.values.remainingPaise))} due`), L("यह रहा पूरा हिसाब", "Here is how it adds up")];
       const g = captions.find((c) => c.replyId === "explain_gross")?.values;
@@ -132,7 +141,7 @@ export function VoicePanel(p: PanelProps) {
     }
     if (last?.replyId === "cancelled") return [L("कुछ सेव नहीं हुआ", "Nothing was saved"), L("ड्राफ्ट छोड़ दिया", "Draft discarded")];
     if (last?.replyId === "total_owed") return [L("कुल बाकी", "Total due"), last.text];
-    if (last) return [last.text, ""];
+    if (last) return splitReply(last.text);
     if (view.heardNothing) return [L("कुछ सुनाई नहीं दिया", "Nothing was heard"), L("बटन दबाए रखिए, बोलिए, फिर छोड़िए — या कीपैड से लिखिए", "Hold the button, speak, then let go — or use the keypad")];
     return [greet(new Date(), lang), L("आज कौनसा काम दिया?", "What work did you hand over today?")];
   })();
@@ -215,13 +224,15 @@ export function VoicePanel(p: PanelProps) {
   const orbMode: OrbMode = listening ? "listen" : busy ? "speak" : "idle";
   return <section className="vp" id="vp" aria-label={L("आवाज़", "Voice")}>
     <div className="vtop">{top}</div>
-    <div className="vhead"><div className="datel">{wf === "IDLE" && atHome && !desk ? dateLine(new Date(), lang) : ""}</div>
-      <h1 id="vh" tabIndex={-1}>{head}</h1>
-      <p id="vs" aria-live="polite">{cap}{view.interim ? <span className="tmp">{L("अस्थायी", "interim")}</span> : null}</p></div>
-    <div>{banners}</div>
+    {/* The sphere never moves between states: the date keeps its space (hidden when not shown), the heading
+        and caption keep a fixed height (app.css), and notices sit below the sphere. */}
+    <div className="vhead"><div className="datel" style={{ visibility: wf === "IDLE" && atHome ? "visible" : "hidden" }}>{desk ? "" : dateLine(new Date(), lang)}</div>
+      <div className="vtext"><h1 id="vh" tabIndex={-1}>{head}</h1>
+        <p id="vs" aria-live="polite">{cap}{view.interim ? <span className="tmp">{L("अस्थायी", "interim")}</span> : null}</p></div></div>
     <div className="stage">
       <button type="button" className={`orb ptt${card && !atHome ? " mini" : ""}${wf === "SAVING" ? " off" : ""}`} disabled={busy && !listening} {...ptt}
         aria-label={listening ? L("बोलिए, फिर छोड़िए", "Speak, then let go") : L("दबाए रखें और बोलें", "Hold to speak")}><OrbCanvas mode={orbMode} /></button>
+      {banners.length ? <div className="vban">{banners}</div> : null}
       <div id="vcard">{card}</div>
     </div>
     <div id="vx">{x}{simBlock}</div>
