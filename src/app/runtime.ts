@@ -6,6 +6,7 @@ import type {
   SpeechCapabilities, SpeechEvent, WorkflowEffect, WorkflowEvent,
 } from "../contract";
 import type { BackupResult, RestoreSummary } from "../store/backup";
+import { emptyContractors, type Contractors, type SetContractorResult } from "../store/contractors";
 import type { Cues } from "./cues";
 import { createWorkflow, defaultDeps, transition, type ControllerModel, type WorkflowDeps } from "../workflow";
 
@@ -21,6 +22,9 @@ export interface AppPorts {
     /** Optional: a backup file of every readable batch, and restoring one (see src/store/backup.ts). */
     readonly exportBackup?: () => BackupResult;
     readonly importBackup?: (text: string) => RestoreSummary;
+    /** Optional: the contractor's name for each saved batch, kept beside it (see src/store/contractors.ts). */
+    readonly readContractors?: () => Contractors;
+    readonly setContractor?: (batchId: BatchId, name: string) => SetContractorResult;
   };
   readonly speech: SpeechAdapter;
   readonly workflowDeps?: WorkflowDeps;
@@ -59,6 +63,8 @@ export interface AppView {
   readonly heardNothing: boolean;
   /** Set when a step failed for a reason other than an unbuilt lane. */
   readonly lastError: string | null;
+  /** Batch id → the contractor's name she gave it. Never part of a figure. */
+  readonly contractors: Contractors;
 }
 
 export interface AppRuntime {
@@ -89,6 +95,8 @@ export interface AppActions {
   readonly exportBackup: () => BackupResult;
   /** Restores a backup file; the batch list is re-read when anything was added. */
   readonly importBackup: (text: string) => RestoreSummary;
+  /** Names who gave the work for one saved batch; an empty name removes it. */
+  readonly setContractor: (batchId: BatchId, name: string) => SetContractorResult;
 }
 
 class NotReady extends Error {
@@ -132,7 +140,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
 
   let view: AppView = {
     model: createWorkflow(), batches: null, captions: [], interim: "", lastFinal: "", notReady: [],
-    simulation: "none", listening: false, speaking: false, lastError: null,
+    simulation: "none", listening: false, speaking: false, lastError: null, contractors: emptyContractors(),
     capabilities: { recognition: false, synthesis: false, hindiVoices: [] }, voiceURI: null, reducedFunction: false,
     heardNothing: false,
   };
@@ -310,7 +318,11 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     }
   }
 
+  function refreshContractors(): void {
+    try { if (ports.store.readContractors) update({ contractors: ports.store.readContractors() }); } catch (cause) { fail(cause); }
+  }
   function refreshBatches(): void {
+    refreshContractors();
     try { update({ batches: guard("store", ports.store.listBatches)() }); }
     catch (cause) {
       fail(cause);
@@ -431,8 +443,13 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         const summary = ports.store.importBackup(text);
         // New records arrived outside the workflow: re-read them as a storage change would.
         if (summary.added > 0) dispatch({ type: "storage_changed", change: { key: null, batchId: null } });
+        else if (summary.names) refreshContractors();
         return summary;
       } catch (cause) { fail(cause); return { status: "UNAVAILABLE", ...none, reason: "The backup could not be restored." }; }
+    },
+    setContractor: (batchId, name) => {
+      if (disposed || !ports.store.setContractor) return "UNAVAILABLE";
+      try { return ports.store.setContractor(batchId, name); } catch (cause) { fail(cause); return "UNAVAILABLE"; } finally { refreshContractors(); }
     },
   };
 

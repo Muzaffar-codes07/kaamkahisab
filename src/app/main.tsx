@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { formatReply } from "../speech-text";
 import { parse } from "../parser";
 import { createSpeechAdapter } from "../speech";
-import { apply, exportBackup, importBackup, listBatches, lookup, subscribeToExternalChanges } from "../store";
+import { apply, exportBackup, importBackup, listBatches, lookup, readContractors, setContractor, subscribeToExternalChanges } from "../store";
 import { App } from "./App";
 import { createAppRuntime, type AppRuntime } from "./runtime";
 import { releaseOnFocusLoss } from "./focus";
@@ -21,7 +21,7 @@ const speech = createSpeechAdapter({ lang: "hi-IN", onEvent: (event) => runtime?
 runtime = createAppRuntime({
   parse,
   formatReply,
-  store: { apply, lookup, listBatches, subscribeToExternalChanges, exportBackup, importBackup },
+  store: { apply, lookup, listBatches, subscribeToExternalChanges, exportBackup, importBackup, readContractors, setContractor },
   speech,
   cues: createCues(),
 });

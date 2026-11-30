@@ -1,6 +1,7 @@
 // Lane C backup: every readable saved batch, with its full history, to one JSON file and back.
 // Restore re-verifies each record exactly like a normal read and never overwrites a different one.
 import type { Batch } from "../contract";
+import { cleanContractorName, readContractors, setContractor } from "./contractors";
 import { decodeBatch, isId } from "./records";
 
 const batchPrefix = "kkh.batch.";
@@ -22,6 +23,8 @@ export interface RestoreSummary {
   readonly conflicts: number;
   /** Records in the file that failed verification, or could not be written. */
   readonly invalid: number;
+  /** Contractor names restored, only for batches that are now the same here and had no name yet. */
+  readonly names?: number;
   readonly reason?: string;
 }
 
@@ -65,7 +68,11 @@ export function exportBackup(now: Date = new Date()): BackupResult {
     return { status: "UNAVAILABLE", reason: "Browser storage keys could not be read." };
   }
   batches.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-  const json = JSON.stringify({ format: FORMAT, version: 1, exportedAt: now.toISOString(), batches });
+  // Optional in version 1: a file without it restores exactly as before.
+  const names = readContractors(), contractors: Record<string, string> = {};
+  for (const batch of batches) if (names[batch.id]) contractors[batch.id] = names[batch.id]!;
+  const json = JSON.stringify({ format: FORMAT, version: 1, exportedAt: now.toISOString(), batches,
+    ...(Object.keys(contractors).length ? { contractors } : {}) });
   return { status: "OK", json, count: batches.length, skipped };
 }
 
@@ -96,6 +103,7 @@ export function importBackup(text: string): RestoreSummary {
   if (!storage) return { status: "UNAVAILABLE", added: 0, alreadyHere: 0, conflicts: 0, invalid: 0, reason: "Browser storage is unavailable." };
 
   let added = 0, alreadyHere = 0, conflicts = 0, invalid = 0;
+  const sameHere = new Set<string>(); // added now, or already here identical: the file's name belongs to them
   for (const value of data.batches) {
     const id = isObject(value) ? value.id : undefined;
     const batch = isId(id) ? decodeBatch(value, id) : null;
@@ -105,16 +113,29 @@ export function importBackup(text: string): RestoreSummary {
     try {
       const existing = storage.getItem(key);
       if (existing !== null) {
-        if (sameRecord(existing, id, serialized)) alreadyHere += 1;
+        if (sameRecord(existing, id, serialized)) { alreadyHere += 1; sameHere.add(id); }
         else conflicts += 1;
         continue;
       }
       storage.setItem(key, serialized);
-      if (storage.getItem(key) === serialized) added += 1;
+      if (storage.getItem(key) === serialized) { added += 1; sameHere.add(id); }
       else invalid += 1;
     } catch {
       invalid += 1; // e.g. storage full: what was written so far stays, each one verified
     }
   }
-  return { status: "RESTORED", added, alreadyHere, conflicts, invalid };
+  const names = restoreNames(data.contractors, sameHere);
+  return { status: "RESTORED", added, alreadyHere, conflicts, invalid, ...(names ? { names } : {}) };
+}
+
+/** A name from the file is used only for a batch that is the same here and has no name yet. */
+function restoreNames(value: unknown, sameHere: ReadonlySet<string>): number {
+  if (!isObject(value)) return 0;
+  const here = readContractors();
+  let restored = 0;
+  for (const [id, name] of Object.entries(value)) {
+    if (!sameHere.has(id) || here[id] || !cleanContractorName(name)) continue;
+    if (setContractor(id, name as string) === "SAVED") restored += 1;
+  }
+  return restored;
 }

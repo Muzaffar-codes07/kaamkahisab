@@ -8,6 +8,7 @@ export function stubMemoryStorage() {
     getItem: vi.fn((key: string) => records.get(key) ?? null),
     key: vi.fn((index: number) => [...records.keys()][index] ?? null),
     setItem: vi.fn((key: string, value: string) => { records.set(key, value); }),
+    removeItem: vi.fn((key: string) => { records.delete(key); }),
   };
   const browser = Object.assign(new EventTarget(), { localStorage: storage });
   vi.stubGlobal("window", browser);
