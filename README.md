@@ -20,6 +20,7 @@ Around that core flow:
 - **Choosing a batch by voice:** when the app asks "कौन सा बैच?", she can say its number ("बैच दो", or just "दो") or "दूसरा" for the second batch in the list as shown. A number that matches no batch is asked again, never guessed.
 - **Hear and feel when it listens:** a short tone and vibration when the mic opens, and a tone when it closes.
 - **Who gave the work:** she can type the contractor's name on a saved batch (**ठेकेदार का नाम**, with names she used before suggested). The list shows it, the कुल बाकी card splits what is owed by contractor, the statement names them, and backups keep the names. A name never changes a figure.
+- **A contractor's whole account in one message:** on a named batch, **"रमेश सेठ का पूरा हिसाब"** lists every batch she did for him, oldest first, with the total he still owes, ready to send on WhatsApp or copy. A batch whose figures don't check out is listed but never added, and a total too large to be exact is never stated.
 - **All in Hindi:** every label, button and status line is in Devanagari, the same script as the spoken replies. When voice fails, she reads what to do next in plain Hindi (for example "माइक की इजाज़त नहीं मिली…"); the technical detail is folded away for support.
 
 If a figure is missing or unclear, the app asks for that one figure and keeps the others. A typed keypad does the same job when speech isn't available; typed figures also need her read-back confirmation.
@@ -98,7 +99,9 @@ The parts talk only through the types in [`src/contract.ts`](src/contract.ts). E
 
 If the page is blank after pulling new packages, restart the dev server with `npm run dev -- --force`.
 
-To show the save-outcome simulations (a save that fails before writing, or a lost acknowledgement), open the app with `?demo` at the end of the address. They are hidden from workers otherwise.
+**The demo link** is the app with `?demo` at the end of the address (for example `http://localhost:8080/?demo`). It adds two things that workers never see:
+- **A sample hisaab** for first-time visitors. On an empty hisaab, "नमूना हिसाब भरें" loads 3 batches and 2 contractors (₹415 owed). Every sample batch and statement is marked **नमूना**, it is never part of a backup, and "नमूना हटाएँ" removes exactly the sample, leaving any real batch.
+- **The save-outcome simulations:** a save that fails before writing, or a lost acknowledgement.
 
 [`docs/test-sentences.md`](docs/test-sentences.md) lists 12 sentences to speak into a real microphone, four per person, each tied to an acceptance case. Every attempt is logged in [`docs/test-log.md`](docs/test-log.md). Typed or injected transcripts don't count as voice runs.
 
