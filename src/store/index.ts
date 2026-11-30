@@ -3,6 +3,7 @@ import type {
   LookupResult, ReadBatchResult, UnreadableRecord, Unsubscribe,
 } from "../contract";
 import { calculateChange, decodeBatch, isId, isOperation, nextBatch, sameOperation } from "./records";
+import { loadSampleWith, type SampleResult } from "./sample";
 
 const batchPrefix = "kkh.batch.";
 const unavailable = "Browser storage is unavailable.";
@@ -173,3 +174,9 @@ export function subscribeToExternalChanges(listener: (change: ExternalStorageCha
 
 export { exportBackup, importBackup, type BackupResult, type RestoreSummary } from "./backup";
 export { readContractors, setContractor, type Contractors, type SetContractorResult } from "./contractors";
+export { readSampleIds, removeSample, type SampleResult } from "./sample";
+
+/** The demo link's sample hisaab, written through the same verified apply as every batch. */
+export function loadSample(now: Date = new Date()): SampleResult {
+  return loadSampleWith(apply, now);
+}

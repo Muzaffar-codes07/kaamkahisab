@@ -103,7 +103,7 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
     <h2 id="batches-heading">आपके बैच</h2>
     {total && list?.status === "READABLE" ? <div className="total-owed" aria-label="कुल बाकी">
       <span>कुल बाकी</span><strong>{formatPaise(total.paise)}</strong>
-      <small>{total.counted} बैच का जोड़{list.unreadable.length ? " · जो रिकॉर्ड पढ़े नहीं जा सके, वे इसमें नहीं हैं" : ""}</small>
+      <small>{total.counted} बैच का जोड़{view.sampleIds.length ? " · नमूना हिसाब" : ""}{list.unreadable.length ? " · जो रिकॉर्ड पढ़े नहीं जा सके, वे इसमें नहीं हैं" : ""}</small>
       {byContractor.length ? <ul className="owed-by" aria-label="किस ठेकेदार पर कितना बाकी">
         {byContractor.map(group => <li key={group.name ?? ""}><span>{group.name ?? "बिना नाम"}</span><span>{formatPaise(group.paise)}</span></li>)}
       </ul> : null}
@@ -114,7 +114,7 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
         {!list.batches.length && !list.unreadable.length ? <p>इस फ़ोन के ब्राउज़र में अभी कोई बैच सेव नहीं है।</p> : null}
         <ul>{batches.map(batch => { const remaining = remainingOf(batch); return <li key={batch.id}>
           <button type="button" disabled={busy(view)} aria-pressed={view.model.selectedBatchId === batch.id} onClick={() => actions.selectBatch(batch.id)}>
-            <span className="batch-head"><strong>बैच {batch.id}{names[batch.id] ? ` · ${names[batch.id]}` : ""}</strong><span className="due">{remaining === null ? "—" : `${formatPaise(remaining)} बाकी`}</span></span>
+            <span className="batch-head"><strong>बैच {batch.id}{names[batch.id] ? ` · ${names[batch.id]}` : ""}{view.sampleIds.includes(batch.id) ? <span className="sample-badge"> नमूना</span> : null}</strong><span className="due">{remaining === null ? "—" : `${formatPaise(remaining)} बाकी`}</span></span>
             <span>{batch.pieces} पीस · {formatPaise(batch.ratePaise)} हर पीस</span>
             <small>{dateLabel(batch.createdAt)}</small>
           </button>

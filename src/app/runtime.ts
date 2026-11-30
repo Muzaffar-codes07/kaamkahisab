@@ -5,6 +5,7 @@ import type {
   WorkflowEffect, WorkflowEvent,
 } from "../contract";
 import { emptyContractors } from "../store/contractors";
+import type { SampleResult } from "../store/sample";
 import type { Cues } from "./cues";
 import { createWorkflow, defaultDeps, transition, type WorkflowDeps } from "../workflow";
 import { chooseTranscript } from "../parser/alternatives";
@@ -61,7 +62,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
 
   let view: AppView = {
     model: createWorkflow(), batches: null, captions: [], interim: "", lastFinal: "", notReady: [],
-    simulation: "none", listening: false, speaking: false, lastError: null, contractors: emptyContractors(),
+    simulation: "none", listening: false, speaking: false, lastError: null, contractors: emptyContractors(), sampleIds: [],
     capabilities: { recognition: false, synthesis: false, hindiVoices: [] }, voiceURI: null, reducedFunction: false,
     heardNothing: false,
   };
@@ -248,6 +249,15 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
 
   function refreshContractors(): void {
     try { if (ports.store.readContractors) update({ contractors: ports.store.readContractors() }); } catch (cause) { fail(cause); }
+    try { if (ports.store.readSampleIds) update({ sampleIds: ports.store.readSampleIds() }); } catch (cause) { fail(cause); }
+  }
+  /** A sample load or removal changed records outside the workflow: re-read them as a storage change would. */
+  function sampleAction(run: (() => SampleResult) | undefined): SampleResult {
+    if (disposed || !run) return { status: "UNAVAILABLE" };
+    let result: SampleResult;
+    try { result = run(); } catch (cause) { fail(cause); return { status: "UNAVAILABLE" }; }
+    if (result.status === "LOADED" || result.status === "REMOVED") dispatch({ type: "storage_changed", change: { key: null, batchId: null } });
+    return result;
   }
   function refreshBatches(): void {
     refreshContractors();
@@ -397,6 +407,8 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       if (disposed || !ports.store.setContractor) return "UNAVAILABLE";
       try { return ports.store.setContractor(batchId, name); } catch (cause) { fail(cause); return "UNAVAILABLE"; } finally { refreshContractors(); }
     },
+    loadSample: () => sampleAction(ports.store.loadSample),
+    removeSample: () => sampleAction(ports.store.removeSample),
   };
 
   try { setCapabilities(ports.speech.capabilities()); } catch (cause) { fail(cause); }

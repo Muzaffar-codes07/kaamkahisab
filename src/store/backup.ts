@@ -3,6 +3,7 @@
 import type { Batch } from "../contract";
 import { cleanContractorName, readContractors, setContractor } from "./contractors";
 import { decodeBatch, isId } from "./records";
+import { readSampleIds } from "./sample";
 
 const batchPrefix = "kkh.batch.";
 const FORMAT = "kaamkahisab-backup";
@@ -49,12 +50,14 @@ export function exportBackup(now: Date = new Date()): BackupResult {
   const storage = browserStorage();
   if (!storage) return { status: "UNAVAILABLE", reason: "Browser storage is unavailable." };
   const batches: Batch[] = [];
+  const sample = new Set(readSampleIds()); // the demo's sample batches are never her backup
   let skipped = 0;
   try {
     for (let index = 0, length = storage.length; index < length; index += 1) {
       const key = storage.key(index);
       if (!key?.startsWith(batchPrefix)) continue;
       const id = key.slice(batchPrefix.length);
+      if (sample.has(id)) continue;
       try {
         const raw = storage.getItem(key);
         const batch = raw === null || !isId(id) ? null : decodeBatch(JSON.parse(raw), id);
