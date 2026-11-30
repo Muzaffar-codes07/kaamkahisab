@@ -117,6 +117,7 @@ If the page is blank after pulling new packages, restart the dev server with `np
 
 ## Known limits
 
+- **Misheard numbers:** Chrome's recogniser sometimes writes a number as a different word or number. In logged runs, "sau" (100) came out as "शॉप", and "chhe ya saat" (six or seven) as "660". The parser never turns an unknown word into a number, so it asks for that figure again. A misheard number that is still a number can reach the draft, so the full read-back before saving is the last check, and a rate above ₹100 a piece gets an extra question in it. See [`docs/test-log.md`](docs/test-log.md).
 - **Per-dozen or per-hundred rates:** these aren't converted. The app says so and asks for the rate per piece.
 - **No automatic sync:** records live in the browser that saved them. Moving them is a backup file she makes and restores; a batch on the new phone with the same number as one in the file is kept, and the file's copy is skipped.
 - **Speech needs a network:** Chrome's recognition is an online service. Offline, the app opens and the keypad works.
