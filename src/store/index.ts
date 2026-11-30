@@ -170,3 +170,5 @@ export function subscribeToExternalChanges(listener: (change: ExternalStorageCha
   target.addEventListener("storage", handleStorage);
   return () => target.removeEventListener("storage", handleStorage);
 }
+
+export { exportBackup, importBackup, type BackupResult, type RestoreSummary } from "./backup";

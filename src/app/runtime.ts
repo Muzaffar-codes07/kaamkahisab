@@ -5,6 +5,7 @@ import type {
   ParseContext, ParseResult, Reply, ReplyId, ReplyValues, SaveSimulation, SpeechAdapter, Unsubscribe,
   SpeechCapabilities, SpeechEvent, WorkflowEffect, WorkflowEvent,
 } from "../contract";
+import type { BackupResult, RestoreSummary } from "../store/backup";
 import { createWorkflow, defaultDeps, transition, type ControllerModel, type WorkflowDeps } from "../workflow";
 
 /** The lanes the runtime calls. main.tsx passes the real modules; tests pass stand-ins. */
@@ -16,6 +17,9 @@ export interface AppPorts {
     readonly lookup: (change: FrozenChange) => LookupResult;
     readonly listBatches: () => ListBatchesResult;
     readonly subscribeToExternalChanges: (listener: (change: ExternalStorageChange) => void) => Unsubscribe;
+    /** Optional: a backup file of every readable batch, and restoring one (see src/store/backup.ts). */
+    readonly exportBackup?: () => BackupResult;
+    readonly importBackup?: (text: string) => RestoreSummary;
   };
   readonly speech: SpeechAdapter;
   readonly workflowDeps?: WorkflowDeps;
@@ -78,6 +82,10 @@ export interface AppActions {
   readonly queryBalance: () => void;
   readonly explain: () => void;
   readonly retry: () => void;
+  /** Every readable saved batch as one JSON file's text. */
+  readonly exportBackup: () => BackupResult;
+  /** Restores a backup file; the batch list is re-read when anything was added. */
+  readonly importBackup: (text: string) => RestoreSummary;
 }
 
 class NotReady extends Error {
@@ -402,6 +410,20 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       if (view.model.state === "UNVERIFIED" || view.model.state === "SAVE_FAILED" || view.model.suspended) {
         dispatch({ type: "listen", purpose: view.model.draft ? "confirm" : "query" });
       }
+    },
+    exportBackup: () => {
+      if (disposed || !ports.store.exportBackup) return { status: "UNAVAILABLE", reason: "Backup is not available here." };
+      try { return ports.store.exportBackup(); } catch (cause) { fail(cause); return { status: "UNAVAILABLE", reason: "The backup could not be made." }; }
+    },
+    importBackup: text => {
+      const none = { added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 };
+      if (disposed || !ports.store.importBackup) return { status: "UNAVAILABLE", ...none, reason: "Restore is not available here." };
+      try {
+        const summary = ports.store.importBackup(text);
+        // New records arrived outside the workflow: re-read them as a storage change would.
+        if (summary.added > 0) dispatch({ type: "storage_changed", change: { key: null, batchId: null } });
+        return summary;
+      } catch (cause) { fail(cause); return { status: "UNAVAILABLE", ...none, reason: "The backup could not be restored." }; }
     },
   };
 
