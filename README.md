@@ -14,7 +14,7 @@ A worker-held spoken wage card. A home-based garment worker says, in Hindi, how 
 Around that core flow:
 
 - **What she is owed, at a glance:** every batch shows its "₹ बाकी", newest first, and a **कुल बाकी** card on top adds up what is still owed across all batches.
-- **Ask the total by voice:** "कुल कितना बाकी है?" (or "सब मिलाकर कितना बाकी?", or the button of that name) answers, for example, "तीन बैच मिलाकर कुल चार सौ पंद्रह रुपये बाकी।" No batch is selected. A record that can't be read or doesn't calculate is left out and the reply says so, and a total too large to be exact is never stated.
+- **Ask the total by voice:** "कुल कितना बाकी है?" (or "सब मिलाकर कितना बाकी?") answers, for example, "तीन बैच मिलाकर कुल चार सौ पंद्रह रुपये बाकी।" No batch is selected. A record that can't be read or doesn't calculate is left out and the reply says so, and a total too large to be exact is never stated.
 - **Proof she can send:** a selected batch has a written statement (pieces × rate, received, remaining) with **WhatsApp पर भेजें** and **कॉपी करें**.
 - **Backup she controls:** **हिसाब का बैकअप** saves every batch, with its history, to one file, and restores it on a new phone. Restore re-checks every record and never overwrites a different batch.
 - **On her home screen, even offline:** the app can be installed like an app (Chrome's "Add to Home screen" / "Install app") and opens without a network, showing her saved hisaab; the keypad works offline.
@@ -22,11 +22,32 @@ Around that core flow:
 - **Hear and feel when it listens:** a short tone and vibration when the mic opens, and a tone when it closes.
 - **Who gave the work:** she can type the contractor's name on a saved batch (**ठेकेदार का नाम**, with names she used before suggested). The list shows it, the कुल बाकी card splits what is owed by contractor, the statement names them, and backups keep the names. A name never changes a figure.
 - **A contractor's whole account in one message:** on a named batch, **"रमेश सेठ का पूरा हिसाब"** lists every batch she did for him, oldest first, with the total he still owes, ready to send on WhatsApp or copy. A batch whose figures don't check out is listed but never added, and a total too large to be exact is never stated.
-- **All in Hindi:** every label, button and status line is in Devanagari, the same script as the spoken replies. When voice fails, she reads what to do next in plain Hindi (for example "माइक की इजाज़त नहीं मिली…"); the technical detail is folded away for support.
+- **Hindi first, English if she wants:** every label, button and status line is in Devanagari by default, the same script as the spoken replies. The **हिं / EN** switch shows the screen in English and reads back with an English voice; she still speaks in Hindi. When voice fails, she reads what to do next in plain words (for example "माइक की इजाज़त नहीं मिली…"); the technical detail is folded away for support.
+- **Her week and her stock:** the home screen shows the last 7 days' earnings and payments and a weekly chart, and "इस हफ़्ते कितना कमाया?" answers by voice. **माल** keeps count of pieces that came in and went out ("बीस पीस आए" asks whether it was stock or work). Stock is kept apart from money and never adds earnings.
 
 If a figure is missing or unclear, the app asks for that one figure and keeps the others. A typed keypad does the same job when speech isn't available; typed figures also need her read-back confirmation.
 
 When Chrome hears a sound-alike for a number (साथ "with" for सात "seven", बीच for बीस), the app looks at Chrome's other guesses for the same audio. It uses one only when the first guess wasn't understood and every understood guess gives the same figures. It never does so when any guess heard "या", and consent ("हाँ") only ever comes from the first guess. The read-back still asks "सही है?" before anything is saved.
+
+## How to use KaamKaHisab
+
+Open https://tuhin-void.github.io/kaamkahisab/?demo in Chrome and allow the microphone. These screenshots are from a laptop; on a phone the same screens fit one column, with the talk button (**दबाकर बोलें**) in the bottom bar and **?** for help at the top.
+
+**1. Say the batch.** Hold **दबाए रखें और बोलें** (or the green sphere), wait for "सुन रहे हैं…", say *"Bees piece diye, chhe rupaye har piece, chaalis rupaye mile"*, then let go.
+
+![Home screen: hold the talk button and speak; the total owed and recent batches are on top](docs/images/how-to/1-home.jpg)
+
+**2. Check the read-back, then confirm.** The app speaks every figure back and shows them on a draft card. Nothing is saved yet. If a figure is wrong, hold **बदलना है** and say the fix (*"Chhe nahi, saat rupaye"*), or tap the line. When it's right, say *"Haan, sahi hai"* or tap **हाँ, सही है**. **रहने दो** discards the draft.
+
+![Read-back: the draft card with every figure, and the buttons to confirm, change or discard](docs/images/how-to/2-confirm.jpg)
+
+**3. Come back to a batch.** In **पुराना काम**, tap a batch. **सुनें** reads it again, **समझाओ** explains the calculation (*"20 × ₹7 = ₹140, उसमें से ₹40 मिले"*), and **इसमें बोलें** lets her speak about this batch, for example *"Batch ek mein pachaas rupaye aur mile"* to add a payment. Below, she can type who gave the work and send the batch's statement on WhatsApp.
+
+![A saved batch: hear it, have it explained, or speak a payment; the contractor's name below](docs/images/how-to/3-batch.jpg)
+
+**4. Help and settings.** **मदद** has the language switch, the sentences she can say, and the backup file for moving to a new phone. With `?demo`, it also has the **डेमो स्विच** that make the next save fail, to show that a failed save never says "सेव हो गया".
+
+![Help: language, backup and the demo switches](docs/images/how-to/4-help.jpg)
 
 ## Run it with Docker
 
@@ -126,13 +147,14 @@ If the page is blank after pulling new packages, restart the dev server with `np
 
 **The demo link** is the app with `?demo` at the end of the address (for example `http://localhost:8080/?demo`). It adds two things that workers never see:
 - **A sample hisaab** for first-time visitors. On an empty hisaab, "नमूना हिसाब भरें" loads 3 batches and 2 contractors (₹415 owed). Every sample batch and statement is marked **नमूना**, it is never part of a backup, and "नमूना हटाएँ" removes exactly the sample, leaving any real batch.
-- **The save-outcome simulations:** a save that fails before writing, or a lost acknowledgement.
+- **The save-outcome simulations:** under **मदद → डेमो स्विच**, a save that fails before writing, or a lost acknowledgement. Neither ever shows "सेव हो गया".
+- **A sentence picker** ("सिम्युलेशन — बोलने की जगह एक वाक्य चुनें") under the talk button, for trying the flow without a microphone. Each sentence goes through the real parser; it doesn't count as a voice run.
 
 [`docs/test-sentences.md`](docs/test-sentences.md) lists 12 sentences to speak into a real microphone, four per person, each tied to an acceptance case. Every attempt is logged in [`docs/test-log.md`](docs/test-log.md). Typed or injected transcripts don't count as voice runs.
 
 ## Known limits
 
-- **Misheard numbers:** Chrome's recogniser sometimes writes a number as a different word or number. In logged runs, "sau" (100) came out as "शॉप", and "chhe ya saat" (six or seven) as "660". The parser never turns an unknown word into a number, so it asks for that figure again. A misheard number that is still a number can reach the draft, so the full read-back before saving is the last check, and a rate above ₹100 a piece gets an extra question in it. See [`docs/test-log.md`](docs/test-log.md).
+- **Misheard numbers:** Chrome's recogniser sometimes writes a number as a different word or number. In logged runs, "sau" (100) came out as "शॉप", and "chhe ya saat" (six or seven) as "660". The parser never turns an unknown word into a number, so it asks for that figure again. Chrome also sometimes writes बच for "batch"; the app reads it as बैच only when a batch number follows. A misheard number that is still a number can reach the draft, so the full read-back before saving is the last check, and a rate above ₹100 a piece gets an extra question in it. See [`docs/test-log.md`](docs/test-log.md).
 - **Per-dozen or per-hundred rates:** these aren't converted. The app says so and asks for the rate per piece.
 - **No automatic sync:** records live in the browser that saved them. Moving them is a backup file she makes and restores; a batch on the new phone with the same number as one in the file is kept, and the file's copy is skipped.
 - **Speech needs a network:** Chrome's recognition is an online service. Offline, the app opens and the keypad works.
