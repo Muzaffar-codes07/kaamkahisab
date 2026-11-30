@@ -116,7 +116,7 @@ function Today(p: ScreenProps) {
     <div className="whead"><div style={{ flex: 1 }}><div className="sub">{dateLine(new Date(), lang)}</div><h1>{greet(new Date(), lang)}</h1></div>
       {p.view.sampleIds.length ? <span className="tag">{L("नमूना हिसाब", "Sample account")}</span> : null}</div>
     {p.demo ? <SampleHisaab view={p.view} actions={p.actions} /> : null}
-    <div className="card stats" style={{ "--n": 4 } as CSSProperties}>
+    <div className="card stats s4" style={{ "--n": 4 } as CSSProperties}>
       <button type="button" onClick={() => p.go("money")}><span className="l">{L("कुल बाकी", "Total due")}</span><span className="v num acc">{dueText(p.view)}</span><span className="s">{L(`${dues.length} बैच में`, dues.length === 1 ? "on 1 batch" : `on ${dues.length} batches`)}</span></button>
       <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन कमाई", "Earned, last 7 days")}</span><span className="v num">{fig(p.view, w.earn)}</span><span className="s">{L(`${w.pcs} पीस`, `${w.pcs} pcs`)}</span></button>
       <button type="button" onClick={() => p.go("money")}><span className="l">{L("पिछले 7 दिन मिले", "Received, last 7 days")}</span><span className="v num">{fig(p.view, w.recv)}</span><span className="s">{L(`${w.np} बार`, `${w.np} payments`)}</span></button>

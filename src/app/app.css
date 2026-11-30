@@ -174,8 +174,20 @@ button.orb.off{filter:grayscale(.6);opacity:.6}
 .stats .s{font-size:12.5px;color:var(--ink2);display:block;margin-top:1px}
 .stats button:hover{background:var(--soft)}
 .stats .v.acc{color:var(--e800)}
+/* Figures never spill into the next tile: each tile sizes its figure to its own width (24px at most, as
+   designed), a very long one wraps rather than overlapping, and a money figure is never cut short. */
+.stats>*{container-type:inline-size;min-width:0}
+.stats .v{font-size:clamp(15px,21cqi,24px);overflow-wrap:anywhere}
+/* Four figures side by side only where the column is wide enough; otherwise two by two. */
+@media (max-width:639px),(min-width:1024px) and (max-width:1365px){
+ .stats.s4{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stats.s4>*:nth-child(odd){border-left:0}
+ .stats.s4>*:nth-child(n+3){border-top:1px solid var(--line)}
+}
 .qa{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .qa .btn{flex:1 1 0;min-width:120px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;font-size:15px}
+/* The voice button always has its own full row: its label (and "बोलिए…" while held) never decides the width. */
+.qa .btn.ptt{flex-basis:100%}
 .sec-h{display:flex;justify-content:space-between;align-items:center;margin:24px 2px 10px;gap:10px}
 .sec-h h2{font-size:18px}
 .link{color:var(--e700);font-weight:600;font-size:15px;min-height:40px;padding:0 4px}
