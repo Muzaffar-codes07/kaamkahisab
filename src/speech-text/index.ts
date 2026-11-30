@@ -168,6 +168,10 @@ const FIELD_QUESTIONS: Readonly<Record<string, Readonly<Record<string, string>>>
 function clarify(values: ReplyValues): string {
   const field = typeof values.field === "string" ? values.field : "";
   const reason = typeof values.reason === "string" ? values.reason : "missing";
+  if (field === "receivedPaise" && reason === "invalid" && values.issueCode === "receipt_above_gross") {
+    const total = count(values, "grossPaise");
+    if (total !== undefined) return `मिली रकम कुल ${rupees(total)} से ज़्यादा है। फिर से बोलिए, कितने रुपये मिले।`;
+  }
   const byReason = Object.hasOwn(FIELD_QUESTIONS, field) ? FIELD_QUESTIONS[field] : undefined;
   const text = byReason && Object.hasOwn(byReason, reason) ? byReason[reason] : byReason?.missing;
   return text ?? "माफ़ कीजिए, एक बात फिर से बोलिए।";
