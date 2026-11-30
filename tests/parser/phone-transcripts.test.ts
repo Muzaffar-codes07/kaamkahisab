@@ -34,4 +34,10 @@ describe("parser: phone transcripts", () => {
     const result = parse("शॉप", asked);
     expect(result.kind === "draft" && result.fields.pieces !== undefined).toBe(false);
   });
+
+  // 30 Nov P21 retries: Chrome wrote बच for बैच; never guess a payment or its target.
+  it("बच for बैच does not create a payment draft, even with a batch selected", () => {
+    expect(parse("बच 3 में ₹50 और मिले", idle())).toEqual({ kind: "not_understood" });
+    expect(parse("बच 3 में ₹50 और मिले", idle("3"))).toEqual({ kind: "not_understood" });
+  });
 });
