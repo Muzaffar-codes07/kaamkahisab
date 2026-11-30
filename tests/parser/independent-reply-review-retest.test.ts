@@ -10,6 +10,7 @@ describe("independent reply-review re-test", () => {
     expect(text).toContain("चुनिए");
     expect(text).toContain("पूरी बात");
     expect(text).toContain("बैच नंबर");
+    expect(text).toContain("दूसरा");
     expect(text).not.toContain("बैच का नंबर बोलिए या चुनिए");
   });
   it.each(["pieces", "ratePaise", "receivedPaise", "rejectedCount", "batch"])("R2 does not claim two heard candidates for a single confusable %s", field => {

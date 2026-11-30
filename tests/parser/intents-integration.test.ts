@@ -9,10 +9,10 @@ import { withMemoryStorage } from "../money-store/memory-storage";
 
 const S3: BatchValues = { pieces: 20, rejectedCount: 0, ratePaise: 600, receivedPaise: 4000, source: "voice" };
 
-function seed(batchId: string, values: BatchValues = S3): void {
+function seed(batchId: string, values: BatchValues = S3, createdAt = "2026-11-29T00:00:00Z"): void {
   const change: FrozenChange = {
     kind: "create", batchId, opId: `seed-${batchId}`, expectedRevision: null,
-    payload: { ...values, createdAt: "2026-11-29T00:00:00Z" },
+    payload: { ...values, createdAt },
   };
   expect(apply(change)).toMatchObject({ status: "VERIFIED" });
 }
@@ -168,14 +168,45 @@ describe("lane B through the real workflow: saved batches", () => {
 
   it("P23: a balance question with no batch asks which, and a selection answers it", () => {
     withMemoryStorage(() => {
-      seed("3");
+      seed("2", S3, "2026-11-29T00:00:00Z");
+      seed("3", S3, "2026-11-29T01:00:00Z");
+      seed("4", { ...S3, receivedPaise: 6000 });
       const t = new Turn();
       expect(t.say("Is batch ka kitna baaki hai")).toEqual([{ replyId: "clarify_field", values: { field: "batch", reason: "missing" } }]);
       expect(t.select("3")).toEqual([expect.objectContaining({ replyId: "query_balance", values: expect.objectContaining({ batchId: "3", remainingPaise: 8000 }) })]);
-      // A spoken number alone can't resume the waiting question (ParseContext has no intent).
       const u = new Turn();
       u.say("Is batch ka kitna baaki hai");
-      expect(ids(u.say("teen"))).toEqual(["not_understood"]);
+      expect(u.say("teen")).toEqual([expect.objectContaining({ replyId: "query_balance", values: expect.objectContaining({ batchId: "3", remainingPaise: 8000 }) })]);
+      const v = new Turn();
+      v.say("Is batch ka kitna baaki hai");
+      expect(v.say("batch do")).toEqual([expect.objectContaining({ replyId: "query_balance", values: expect.objectContaining({ batchId: "2" }) })]);
+      const w = new Turn();
+      w.say("Is batch ka kitna baaki hai");
+      expect(w.say("dusra")).toEqual([expect.objectContaining({ replyId: "query_balance", values: expect.objectContaining({ batchId: "4" }) })]);
+      const explanation = new Turn();
+      expect(explanation.say("Hisaab samjhao")).toEqual([{ replyId: "clarify_field", values: { field: "batch", reason: "missing" } }]);
+      expect(ids(explanation.say("दूसरा"))).toEqual(["explain_gross", "explain_received", "explain_remaining", "rejected_count"]);
+    });
+  });
+
+  it("resumes an amendment when the requested batch is spoken as an ordinal", () => {
+    withMemoryStorage(() => {
+      seed("2", S3, "2026-11-29T00:00:00Z");
+      seed("3", S3, "2026-11-29T01:00:00Z");
+      const t = new Turn();
+      expect(t.say("pachaas rupaye aur mile")).toEqual([{ replyId: "clarify_field", values: { field: "batch", reason: "missing" } }]);
+      expect(readback(t.say("dusra"))).toMatchObject({ kind: "add_payment", batchId: "2", receivedPaise: 9000 });
+      expect(readBatch("2")).toMatchObject({ status: "FOUND", batch: { receivedPaise: 4000, revision: 1 } });
+    });
+  });
+
+  it("does not guess when the requested ordinal is missing; it keeps asking for a real batch", () => {
+    withMemoryStorage(() => {
+      seed("3");
+      const t = new Turn();
+      t.say("Is batch ka kitna baaki hai");
+      expect(t.say("dusra")).toEqual([{ replyId: "clarify_field", values: { field: "batch", reason: "invalid" } }]);
+      expect(t.say("teen")).toEqual([expect.objectContaining({ replyId: "query_balance", values: expect.objectContaining({ batchId: "3" }) })]);
     });
   });
 

@@ -3,6 +3,7 @@ import type { Batch, DraftFields, SaveSimulation, WorkflowDraft } from "../contr
 import { calculate } from "../money";
 import type { AppActions, AppView, Caption } from "./runtime";
 import { formatPaise, initialKeypad, parseKeypad, type KeypadValues } from "./keypad";
+import { batchDisplayOrder } from "../workflow";
 
 const busy = (view: AppView) => view.model.state === "SAVING" || view.model.state === "UNVERIFIED";
 
@@ -62,7 +63,7 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
   const list = view.batches;
   const total = list?.status === "READABLE" ? totalOwed(list.batches) : null;
   // Newest first: the batch she is most likely asking about is at the top.
-  const batches = list?.status === "READABLE" ? [...list.batches].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)) : [];
+  const batches = list?.status === "READABLE" ? [...list.batches].sort(batchDisplayOrder) : [];
   return <section className="batch-list" aria-labelledby="batches-heading">
     <h2 id="batches-heading">Your batches</h2>
     {total && list?.status === "READABLE" ? <div className="total-owed" aria-label="Total still owed">

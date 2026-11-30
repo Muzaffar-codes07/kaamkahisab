@@ -101,6 +101,13 @@ describe("independent parser core", () => {
   it.each(["haan", "sahi hai", "हाँ", "सही है"])("recognises explicit confirmation: %s", text => {
     expect(parse(text, { ...fresh, state: "AWAITING_CONFIRM", draft: full })).toEqual({ kind: "confirm" });
   });
+  it.each([
+    ["batch do", "2"], ["do", "2"], ["2", "2"], ["dusra", "@ordinal:2"], ["दूसरा", "@ordinal:2"], ["second batch", "@ordinal:2"],
+  ])("answers a batch question by voice: %s", (text, reference) => {
+    expect(parse(text, { ...fresh, state: "DRAFT", requestedField: "batch" })).toEqual({
+      kind: "query", target: { kind: "spoken", reference },
+    });
+  });
   it.each(["nahi", "नहीं", "galat hai", "गलत है", "sahi nahi hai", "सही नहीं है"])("asks what to correct after a negative read-back response: %s", text => {
     expect(parse(text, { ...fresh, state: "AWAITING_CONFIRM", draft: full })).toEqual({
       kind: "clarify", field: "correction_field", reason: "ambiguous", fields: full,
