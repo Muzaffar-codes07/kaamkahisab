@@ -43,6 +43,13 @@ describe("choosing among the recogniser's guesses (#24)", () => {
     expect(chooseTranscript([either, said("सात")], idle, parse)).toEqual(parse(either, idle));
     expect(chooseTranscript(["छहया सात", "सात"], askedRate, parse)).toMatchObject({ kind: "clarify", field: "ratePaise" });
   });
+  it("a या heard in any guess keeps the question, even when another guess is clear (review of #60)", () => {
+    expect(chooseTranscript(["साथ", "छह या सात", "सात"], askedRate, parse)).toEqual(parse("साथ", askedRate));
+    expect(chooseTranscript([said("साथ"), said("सात"), "बीस पीस छहया सात रुपये हर पीस चालीस रुपये मिले"], idle, parse)).toEqual(parse(said("साथ"), idle));
+    // दिया ("gave") ends in या but is not "या": it does not block a clear guess.
+    expect(chooseTranscript(["बीच पीस दिया छह रुपये हर पीस चालीस मिले", "बीस पीस दिया छह रुपये हर पीस चालीस मिले"], idle, parse))
+      .toMatchObject({ kind: "draft", fields: { pieces: 20 } });
+  });
   it("consent, cancel and replay never come from a later guess", () => {
     const confirming: ParseContext = { ...idle, state: "AWAITING_CONFIRM" };
     expect(["हाँ", "रहने दो", "दोबारा सुनाओ"].map(g => parse(g, confirming).kind)).toEqual(["confirm", "cancel", "replay"]);

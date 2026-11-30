@@ -1,9 +1,9 @@
 // Lane B: choose among the recogniser's guesses for one turn (#24). Pure: no speech or storage.
 // Chrome's hi-IN recogniser often hears a sound-alike word for a number (साथ for सात, बीच for
 // बीस). Its other guesses for the same audio can hold the number she said. A guess is used only
-// when the first guess was not understood, and only when every understood guess means exactly the
-// same thing. If two of them disagree on any figure, the first guess's question stands: a wrong
-// confident number is worse than a question. The read-back still asks "सही है?" before any save.
+// when the first guess was not understood, no guess heard या, and every understood guess means
+// exactly the same thing. Otherwise the first guess's question stands: a wrong confident number
+// is worse than a question. The read-back still asks "सही है?" before any save.
 import type { ParseContext, ParseResult } from "../contract";
 import { tokenize } from "./read";
 
@@ -18,8 +18,8 @@ export function chooseTranscript(candidates: readonly string[], context: ParseCo
   const [first = "", ...rest] = candidates;
   const primary = parse(first, context);
   if (primary.kind !== "clarify" && primary.kind !== "not_understood") return primary;
-  // "छह या सात": she said both numbers herself. No guess may answer that for her.
-  if (rest.length === 0 || saidEitherOr(first)) return primary;
+  // "छह या सात": if any guess heard her say both numbers, no guess may answer that for her.
+  if (rest.length === 0 || candidates.some(saidEitherOr)) return primary;
   const understood: ParseResult[] = [];
   for (const text of rest) {
     const result = tryParse(parse, text, context);
