@@ -55,24 +55,31 @@ function removeIds(storage: Storage, ids: readonly string[]): void {
 }
 
 /** Loads the sample into an empty hisaab only: a real batch is never mixed with sample ones.
- * `write` is the store's verified apply (passed in by src/store/index.ts, avoiding an import cycle). */
+ * `write` is the store's verified apply (passed in by src/store/index.ts, avoiding an import cycle).
+ * The sample marker is written first, so a batch written later is always known to be sample; any
+ * failure after that removes every sample batch and name, and the marker last. */
 export function loadSampleWith(write: (change: FrozenChange) => ApplyResult, now: Date = new Date()): SampleResult {
   const storage = browserStorage();
   if (!storage) return { status: "UNAVAILABLE" };
+  const ids = SAMPLES.map((_, index) => String(index + 1)), marker = JSON.stringify(ids);
   try {
     if (readSampleIds().length) return { status: "ALREADY" };
     if (batchKeys(storage).length) return { status: "NOT_EMPTY" };
-    const ids: string[] = [];
+  } catch {
+    return { status: "UNAVAILABLE" };
+  }
+  try {
+    storage.setItem(SAMPLE_KEY, marker);
+    if (storage.getItem(SAMPLE_KEY) !== marker) throw new Error("sample marker not saved");
     for (const [index, sample] of SAMPLES.entries()) {
-      const batchId = String(index + 1), createdAt = new Date(now.getTime() - sample.hoursAgo * HOUR).toISOString();
+      const batchId = ids[index]!, createdAt = new Date(now.getTime() - sample.hoursAgo * HOUR).toISOString();
       const change: FrozenChange = { kind: "create", batchId, opId: `sample-${batchId}-${now.getTime()}`, expectedRevision: null, payload: { ...sample.values, createdAt } };
-      if (write(change).status !== "VERIFIED") { removeIds(storage, ids); return { status: "UNAVAILABLE" }; }
-      ids.push(batchId);
-      setContractor(batchId, sample.contractor);
+      if (write(change).status !== "VERIFIED") throw new Error("sample batch not saved");
+      if (setContractor(batchId, sample.contractor) !== "SAVED") throw new Error("sample name not saved");
     }
-    storage.setItem(SAMPLE_KEY, JSON.stringify(ids));
     return { status: "LOADED", count: ids.length };
   } catch {
+    try { removeIds(storage, ids); storage.removeItem(SAMPLE_KEY); } catch { /* still marked: removable, never backed up */ }
     return { status: "UNAVAILABLE" };
   }
 }

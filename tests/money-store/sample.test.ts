@@ -65,6 +65,29 @@ describe("the demo's sample hisaab", () => {
       expect([...storage.records.keys()].filter((k) => k.startsWith("kkh.batch.") || k === "kkh.sample")).toEqual([]);
     });
   });
+  it("if the sample marker can't be saved, nothing is written (review of #68)", () => {
+    withMemoryStorage(({ storage }) => {
+      const real = storage.setItem.getMockImplementation()!;
+      storage.setItem.mockImplementation((key: string, value: string) => { if (key === "kkh.sample") throw new Error("quota"); real(key, value); });
+      expect(loadSample()).toEqual({ status: "UNAVAILABLE" });
+      expect([...storage.records.keys()]).toEqual([]);
+    });
+  });
+  it("if a name can't be saved, every sample batch, name and the marker are removed (review of #68)", () => {
+    withMemoryStorage(({ storage }) => {
+      const real = storage.setItem.getMockImplementation()!;
+      storage.setItem.mockImplementation((key: string, value: string) => { if (key === "kkh.contractor.2") throw new Error("quota"); real(key, value); });
+      expect(loadSample()).toEqual({ status: "UNAVAILABLE" });
+      expect([...storage.records.keys()]).toEqual([]);
+    });
+  });
+  it("while loading, every written batch is already marked as sample", () => {
+    withMemoryStorage(() => {
+      const seen: (readonly string[])[] = [];
+      expect(loadSampleWith((change) => { seen.push(readSampleIds()); return apply(change); })).toMatchObject({ status: "LOADED" });
+      expect(seen).toEqual([["1", "2", "3"], ["1", "2", "3"], ["1", "2", "3"]]);
+    });
+  });
   it("without browser storage it says so", () => {
     expect(loadSample()).toEqual({ status: "UNAVAILABLE" });
     expect(removeSample()).toEqual({ status: "UNAVAILABLE" });
