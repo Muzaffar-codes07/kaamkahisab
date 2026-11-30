@@ -236,6 +236,12 @@ input[aria-invalid="true"] { border-color: var(--bad-text); }
   border-radius: var(--radius);
 }
 .share-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.contractor-account { display: grid; gap: 8px; margin-top: 8px; padding: 12px 14px; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--surface); }
+.contractor-account h3 { margin: 0; font-size: 1.05rem; }
+.contractor-account .account-total { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-variant-numeric: tabular-nums; }
+.contractor-account .account-total span { color: var(--muted); }
+.contractor-account details { padding: 0 10px; }
+.contractor-account details[open] { padding-bottom: 10px; }
 .contractor { display: grid; gap: 6px; }
 .contractor label { font-weight: 600; }
 .contractor-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
