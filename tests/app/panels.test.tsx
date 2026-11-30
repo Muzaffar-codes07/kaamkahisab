@@ -48,7 +48,7 @@ describe("app keypad: exact amounts and explicit input", () => {
     expect(initialKeypad(null).received).toBe("");
   });
   it("display keeps paise exact even at MAX_SAFE_INTEGER and never invents missing figures", () => {
-    expect(formatPaise(125)).toBe("₹1.25"); expect(formatPaise(8000)).toBe("₹80.00");
+    expect(formatPaise(125)).toBe("₹1.25"); expect(formatPaise(8000)).toBe("₹80"); expect(formatPaise(650)).toBe("₹6.50"); expect(formatPaise(5)).toBe("₹0.05");
     expect(formatPaise(Number.MAX_SAFE_INTEGER)).toBe("₹9,00,71,99,25,47,409.91");
     expect(formatPaise(undefined)).toBe("—");
   });
@@ -123,12 +123,12 @@ describe("app panels: canonical explanations and readiness", () => {
       caption("rejected_count", { batchId: "3", rejectedCount: 2 })];
     const v = view({ captions, model: { ...view().model, state: "DRAFT", draft: { kind: "correct_rate", target: { kind: "selected", batchId: "3" }, baseRevision: 1, values: { ...P01, ratePaise: 700 }, paymentDeltaPaise: null } } });
     const out = renderToString(<Explanation view={v} />);
-    expect(out).toContain("20 × ₹6.00 = ₹120.00"); expect(out).toContain("Remaining: ₹80.00"); expect(out).toContain("no money deducted");
-    expect(out).not.toContain("₹100.00");
+    expect(out).toContain("20 × ₹6 = ₹120"); expect(out).toContain("Remaining: ₹80"); expect(out).toContain("no money deducted");
+    expect(out).not.toContain("₹100");
   });
   it("read-back figures are visibly an unsaved draft, not a verified receipt", () => {
     const out = renderToString(<FigureSummary view={view({ captions: [caption("readback", { ...P01, remainingPaise: 8000 })] })} />);
-    expect(out).toContain("Draft — not saved"); expect(out).toContain("₹80.00"); expect(out).not.toContain("Verified saved batch");
+    expect(out).toContain("Draft — not saved"); expect(out).toContain("₹80"); expect(out).not.toContain("Verified saved batch");
   });
   it("developer figures remain explicitly a preview", () => {
     const c = { ...caption("readback", P01), developerFallback: true };
@@ -153,7 +153,7 @@ describe("app panels: canonical explanations and readiness", () => {
     expect(runtime.view().captions.some(c => c.replyId === "explain_remaining")).toBe(true);
     deps.store.records.clear(); change(); await runtime.idle();
     expect(runtime.view().captions).toEqual([]);
-    expect(renderToString(<Explanation view={runtime.view()} />)).not.toContain("₹80.00");
+    expect(renderToString(<Explanation view={runtime.view()} />)).not.toContain("₹80");
   });
 });
 
@@ -166,5 +166,38 @@ describe("app page focus: a held mic cannot outlive focus", () => {
     document.hidden = true; document.dispatchEvent(new Event("visibilitychange")); expect(releaseTalk).toHaveBeenCalledTimes(2);
     cleanup(); page.dispatchEvent(new Event("blur")); document.dispatchEvent(new Event("visibilitychange"));
     expect(releaseTalk).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("app panels: the hisaab at a glance", () => {
+  const older = { ...savedBatch("1", { pieces: 10, rejectedCount: 0, ratePaise: 500, receivedPaise: 2000, source: "voice" }), createdAt: "2026-11-27T09:00:00.000Z" };
+  const newer = { ...savedBatch("2", { ...P01, rejectedCount: 0, source: "voice" }), createdAt: "2026-11-29T09:00:00.000Z" };
+  it("each batch shows what is still owed, and the total owed across batches is on top", () => {
+    const out = renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [older, newer], unreadable: [] } })} actions={actions} />).replace(/<!--.*?-->/g, "");
+    expect(out).toContain("₹30 बाकी"); // 10 × ₹5 − ₹20
+    expect(out).toContain("₹80 बाकी"); // 20 × ₹6 − ₹40
+    expect(out).toContain("कुल बाकी"); expect(out).toContain("₹110"); expect(out).toContain("2 बैच");
+    expect(out.indexOf("Batch 2")).toBeLessThan(out.indexOf("Batch 1")); // newest first
+  });
+  it("a batch whose figures don't calculate shows no balance and is left out of the total", () => {
+    const broken = { ...savedBatch("9", { pieces: 1, rejectedCount: 0, ratePaise: 100, receivedPaise: 500, source: "voice" }) };
+    const out = renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [newer, broken], unreadable: [{ key: "kkh.batch.7", batchId: "7", reason: "corrupt" }] } })} actions={actions} />).replace(/<!--.*?-->/g, "");
+    expect(out).toContain("₹80"); expect(out).toContain("1 बैच"); expect(out).toContain("वे इसमें नहीं हैं");
+  });
+  it("no total is shown when no readable batch exists", () => {
+    expect(renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [], unreadable: [] } })} actions={actions} />)).not.toContain("कुल बाकी");
+  });
+  it("hisaab samjhao right after a save explains that batch instead of asking which one", async () => {
+    const deps = fakeDeps();
+    const { runtime } = makeRuntime({ workflowDeps: deps, store: {
+      apply: (change, options) => deps.store.apply(change, options?.simulate ?? "none"),
+      lookup: deps.store.lookup, listBatches: deps.store.listBatches, subscribeToExternalChanges: () => () => {},
+    } });
+    runtime.actions.typedFields(P01); await runtime.idle();
+    runtime.actions.confirm(); await runtime.idle();
+    expect(runtime.view().model.state).toBe("SAVED");
+    runtime.actions.explain(); await runtime.idle();
+    expect(runtime.view().captions.map(c => c.replyId)).toContain("explain_gross");
+    expect(runtime.view().model.requestedField).not.toBe("batch");
   });
 });

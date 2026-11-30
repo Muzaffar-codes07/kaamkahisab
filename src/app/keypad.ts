@@ -32,7 +32,7 @@ export function formatPaise(paise: unknown): string {
   if (typeof paise !== "number" || !Number.isSafeInteger(paise)) return "—";
   const text = paiseInput(paise), [whole, fraction] = text.replace(/^-/, "").split(".");
   const grouped = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(BigInt(whole!));
-  return `${paise < 0 ? "−" : ""}₹${grouped}.${fraction}`;
+  return `${paise < 0 ? "−" : ""}₹${grouped}${fraction === "00" ? "" : `.${fraction}`}`;
 }
 export function initialKeypad(draft: WorkflowDraft | null): KeypadValues {
   const values = draft?.values;
