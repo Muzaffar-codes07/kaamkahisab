@@ -6,6 +6,7 @@ import type {
   SpeechCapabilities, SpeechEvent, WorkflowEffect, WorkflowEvent,
 } from "../contract";
 import type { BackupResult, RestoreSummary } from "../store/backup";
+import type { Cues } from "./cues";
 import { createWorkflow, defaultDeps, transition, type ControllerModel, type WorkflowDeps } from "../workflow";
 
 /** The lanes the runtime calls. main.tsx passes the real modules; tests pass stand-ins. */
@@ -23,6 +24,8 @@ export interface AppPorts {
   };
   readonly speech: SpeechAdapter;
   readonly workflowDeps?: WorkflowDeps;
+  /** Optional sound/vibration when the mic opens and closes (see cues.ts). */
+  readonly cues?: Cues;
 }
 
 /** A part whose code still throws "not implemented". */
@@ -357,6 +360,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
           const text = heardSoFar();
           activeSession = null;
           sessionFinals = new Map();
+          cue("listenStop");
           update({ listening: false, interim: "", heardNothing: !sessionHeard && !view.speaking });
           // The whole turn is parsed once, as one transcript.
           if (text && !view.speaking) dispatch({ type: "final_transcript", transcript: { sessionId: event.sessionId, segmentId: 0, text } });
@@ -380,6 +384,10 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   function blocked(): boolean {
     return view.speaking || view.model.state === "READBACK" || view.model.state === "SAVING" || view.model.state === "UNVERIFIED" || view.model.suspended;
   }
+  /** A cue must never break listening. */
+  function cue(kind: keyof Cues): void {
+    try { ports.cues?.[kind](); } catch { /* ignore */ }
+  }
   function pressTalk(): void {
     if (disposed || activeSession || blocked()) return;
     if (!view.capabilities.recognition) { handleSpeechEvent({ type: "error", message: "Speech recognition unavailable" }); return; }
@@ -391,6 +399,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     sessionHeard = false;
     sessionFinals = new Map();
     update({ listening: true, interim: "", lastFinal: "", heardNothing: false });
+    cue("listenStart");
     try { ports.speech.start(sessionId); }
     catch (cause) { activeSession = null; handleSpeechEvent({ type: "error", message: String(cause) }); }
   }
