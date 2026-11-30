@@ -11,6 +11,8 @@ import type { AppActions, AppView } from "./runtime-types";
 import { Ic, R, dateLine, dl, dayKey, greet, pttProps, useL } from "./ui-kit";
 
 export type Wf = WorkflowState | "MICDENIED";
+/** How the title reads: plain, a warning (amber) or something that didn't work (red, shakes once). */
+type Tone = "err" | "warn" | null;
 /** Same rule as the runtime: no listening while the app speaks or a save is unresolved. */
 export function micBlocked(view: AppView): boolean {
   const s = view.model.state, st = view.stock.status;
@@ -118,33 +120,53 @@ export function VoicePanel(p: PanelProps) {
 
   const infoBatch = wf === "IDLE" && last && ["query_balance", "explain_gross", "explain_received", "explain_remaining", "rejected_count"].includes(last.replyId)
     ? batches.find((b) => b.id === String(last.values.batchId ?? "")) : undefined;
-  const [head, cap] = ((): [string, string] => {
-    if (view.interim) return [L("सुन रहे हैं…", "Listening…"), tail(view.interim)];
-    if (wf === "LISTENING") return [L("सुन रहे हैं…", "Listening…"), L("बोलिए, फिर बटन छोड़िए", "Speak, then let go")];
-    if (wf === "READBACK") return [L("पढ़कर सुना रहे हैं", "Reading it back"), stock ? "" : last?.text ?? ""];
-    if (wf === "AWAITING_CONFIRM") return [L("सही है?", "Is this right?"), L("“हाँ” बोलें, या जो गलत है वो बताएँ", "Say “haan”, or say what is wrong")];
-    if (wf === "SAVING") return [L("सेव हो रहा है…", "Saving…"), L("रुकिए, जाँच रहे हैं", "Please wait, checking")];
+  // Title, caption and tone. Something that didn't work turns the title red (and shakes it once);
+  // the caption then gives only the one-line cause or next step, never the same message again.
+  const ERROR_REPLIES = ["voice_unavailable", "not_understood", "save_failed", "conflict", "unreadable_record"];
+  const cause = view.lastError ? errorText(view.lastError, lang) : "";
+  const [head, cap, tone] = ((): [string, string, Tone] => {
+    if (view.interim) return [L("सुन रहे हैं…", "Listening…"), tail(view.interim), null];
+    if (wf === "LISTENING") return [L("सुन रहे हैं…", "Listening…"), L("बोलिए, फिर बटन छोड़िए", "Speak, then let go"), null];
+    if (wf === "READBACK") return [L("पढ़कर सुना रहे हैं", "Reading it back"), stock ? "" : last?.text ?? "", null];
+    if (wf === "AWAITING_CONFIRM") {
+      const reduced = stock ? view.stock.status === "confirm" && view.stock.reduced : view.reducedFunction;
+      return [L("सही है?", "Is this right?"), reduced ? L("आवाज़ में नहीं सुना सकते — कार्ड पढ़कर “हाँ” दबाएँ", "Can't read aloud — read the card, then press “Yes”")
+        : L("“हाँ” बोलें, या जो गलत है वो बताएँ", "Say “haan”, or say what is wrong"), null];
+    }
+    if (wf === "SAVING") return [L("सेव हो रहा है…", "Saving…"), L("रुकिए, जाँच रहे हैं", "Please wait, checking"), null];
     if (wf === "SAVED") {
-      if (stock) return [L("माल में जुड़ गया", "Added to stock"), ""];
+      if (stock) return [L("माल में जुड़ गया", "Added to stock"), "", null];
       const v = last?.replyId === "saved" ? last.values : null;
-      return [L("सेव हो गया", "Saved"), v?.batchId ? L(`बैच ${v.batchId} · ${R(Number(v.remainingPaise))} बाकी`, `Batch ${v.batchId} · ${R(Number(v.remainingPaise))} due`) : ""];
+      return [L("सेव हो गया", "Saved"), v?.batchId ? L(`बैच ${v.batchId} · ${R(Number(v.remainingPaise))} बाकी`, `Batch ${v.batchId} · ${R(Number(v.remainingPaise))} due`) : "", null];
     }
-    if (wf === "SAVE_FAILED") return [L("सेव नहीं हुआ", "Not saved"), L("आपका ड्राफ्ट नीचे है — फिर से कोशिश करें", "Your draft is below — try again")];
-    if (wf === "UNVERIFIED") return [L("पक्का नहीं", "Not sure"), L("दोबारा करने से पहले जाँचना ज़रूरी है", "We must check before trying again")];
-    if (wf === "MICDENIED") return [L("माइक बंद है", "Microphone is off"), L("कीपैड से लिखें, या ब्राउज़र में माइक चालू करें", "Use the keypad, or allow the mic in the browser")];
-    if (view.notice) return [view.notice.head, view.notice.text];
-    if (wf === "DRAFT" && last) { const [h, rest] = splitReply(last.text); return [h, rest || L("बोलकर या कीपैड से बताइए", "Say it, or use the keypad")]; }
+    if (wf === "SAVE_FAILED") return [L("सेव नहीं हुआ", "Not saved"), L("ड्राफ्ट नीचे है — पेज रिफ़्रेश न करें, फिर से सेव करें", "Your draft is below — don't refresh, save again"), "err"];
+    if (wf === "UNVERIFIED") return [L("पक्का नहीं", "Not sure"), L(`जाँचे बिना दोबारा न करें · पहचान ${m.pendingOperation?.opId ?? ""}`, `Check before trying again · ref ${m.pendingOperation?.opId ?? ""}`), "warn"];
+    if (wf === "MICDENIED") return [L("माइक बंद है", "Microphone is off"), cause || L("ब्राउज़र में माइक चालू कीजिए, या कीपैड से लिखिए", "Allow the mic in the browser, or use the keypad"), "err"];
+    if (view.notice) return [view.notice.head, view.notice.text, null];
+    if (last && ERROR_REPLIES.includes(last.replyId)) { const [h, rest] = splitReply(last.text); return [h, cause || rest, "err"]; }
+    if (wf === "DRAFT" && last) { const [h, rest] = splitReply(last.text); return [h, rest || L("बोलकर या कीपैड से बताइए", "Say it, or use the keypad"), null]; }
     if (infoBatch && last) {
-      if (last.replyId === "query_balance") return [L(`बैच ${infoBatch.id}: ${R(Number(last.values.remainingPaise))} बाकी`, `Batch ${infoBatch.id}: ${R(Number(last.values.remainingPaise))} due`), L("यह रहा पूरा हिसाब", "Here is how it adds up")];
+      if (last.replyId === "query_balance") return [L(`बैच ${infoBatch.id}: ${R(Number(last.values.remainingPaise))} बाकी`, `Batch ${infoBatch.id}: ${R(Number(last.values.remainingPaise))} due`), L("यह रहा पूरा हिसाब", "Here is how it adds up"), null];
       const g = captions.find((c) => c.replyId === "explain_gross")?.values;
-      return [L("हिसाब समझिए", "How it adds up"), g ? L(`${g.pieces} × ${R(Number(g.ratePaise))} = ${R(Number(g.grossPaise))}, उसमें से ${R(infoBatch.receivedPaise)} मिले`, `${g.pieces} × ${R(Number(g.ratePaise))} = ${R(Number(g.grossPaise))}, of which ${R(infoBatch.receivedPaise)} received`) : last.text];
+      return [L("हिसाब समझिए", "How it adds up"), g ? L(`${g.pieces} × ${R(Number(g.ratePaise))} = ${R(Number(g.grossPaise))}, उसमें से ${R(infoBatch.receivedPaise)} मिले`, `${g.pieces} × ${R(Number(g.ratePaise))} = ${R(Number(g.grossPaise))}, of which ${R(infoBatch.receivedPaise)} received`) : last.text, null];
     }
-    if (last?.replyId === "cancelled") return [L("कुछ सेव नहीं हुआ", "Nothing was saved"), L("ड्राफ्ट छोड़ दिया", "Draft discarded")];
-    if (last?.replyId === "total_owed") return [L("कुल बाकी", "Total due"), last.text];
-    if (last) return splitReply(last.text);
-    if (view.heardNothing) return [L("कुछ सुनाई नहीं दिया", "Nothing was heard"), L("बटन दबाए रखिए, बोलिए, फिर छोड़िए — या कीपैड से लिखिए", "Hold the button, speak, then let go — or use the keypad")];
-    return [greet(new Date(), lang), L("आज कौनसा काम दिया?", "What work did you hand over today?")];
+    if (last?.replyId === "cancelled") return [L("कुछ सेव नहीं हुआ", "Nothing was saved"), L("ड्राफ्ट छोड़ दिया", "Draft discarded"), null];
+    if (last?.replyId === "total_owed") return [L("कुल बाकी", "Total due"), last.text, null];
+    if (last) { const [h, rest] = splitReply(last.text); return [h, rest, null]; }
+    if (view.lastError) return [L("आवाज़ नहीं पकड़ी गई", "Voice wasn't picked up"), cause, "err"];
+    if (view.heardNothing) return [L("कुछ सुनाई नहीं दिया", "Nothing was heard"), L("बटन दबाए रखिए, बोलिए, फिर छोड़िए", "Hold the button, speak, then let go"), "warn"];
+    return [greet(new Date(), lang), L("आज कौनसा काम दिया?", "What work did you hand over today?"), null];
   })();
+  // Each new thing that didn't work shakes the title once (and buzzes a phone briefly).
+  const [shake, setShake] = useState(0);
+  const lastProblem = useRef<unknown>(null);
+  const problemId = tone ? (view.captions.at(-1) ?? view.lastError ?? `${wf}|${view.heardNothing}`) : null;
+  useEffect(() => {
+    if (!problemId || problemId === lastProblem.current) { if (!problemId) lastProblem.current = null; return; }
+    lastProblem.current = problemId;
+    setShake((n) => n + 1);
+    if (tone === "err") { try { navigator.vibrate?.([30, 50, 30]); } catch { /* no vibration */ } }
+  }, [problemId, tone]);
   const atHome = wf === "IDLE" && !last && !view.notice && !view.heardNothing && !view.interim;
   // Opening the overlay moves focus to its heading, as in the design.
   useEffect(() => { if (p.mode === "overlay") document.getElementById("vh")?.focus({ preventScroll: true }); }, [p.mode]);
@@ -160,12 +182,6 @@ export function VoicePanel(p: PanelProps) {
     : p.mode === "overlay" ? <><button type="button" className="ibtn b" aria-label={L("वापस", "Back")} disabled={busy} onClick={p.close}><Ic n="back" /></button><span className="vlbl">{L("आवाज़", "Voice")}</span>{helpB}</>
     : <div className="topbar" style={{ width: "100%" }}><span className="bn"><span className="mark" aria-hidden="true" />{L("काम का हिसाब", "KaamKaHisab")}</span>{p.langToggle}{helpB}</div>;
 
-  const banners: ReactNode[] = [];
-  if (view.reducedFunction && wf === "AWAITING_CONFIRM" && !stock || (stock && view.stock.status === "confirm" && view.stock.reduced)) banners.push(<div key="tts" className="banner b-un">ⓘ {L("आवाज़ में नहीं सुना सकते — कार्ड पढ़ें, फिर “हाँ” दबाएँ।", "Cannot read aloud — read the card, then press “Yes”.")}</div>);
-  if (wf === "SAVE_FAILED") banners.push(<div key="fail" className="banner b-er">✕ {L("कुछ सेव नहीं हुआ। पेज रिफ़्रेश न करें, वरना ड्राफ्ट चला जाएगा।", "Nothing was saved. Do not refresh, or the draft will be lost.")}</div>);
-  if (wf === "UNVERIFIED") banners.push(<div key="unv" className="banner b-un">? {L("लिखा गया या नहीं, पता नहीं चला। पहचान:", "Could not confirm the write. Reference:")} <b className="num">{m.pendingOperation?.opId ?? ""}</b></div>);
-  if (wf === "MICDENIED") banners.push(<div key="mic" className="banner b-er">✕ {L("माइक की अनुमति नहीं मिली।", "Microphone permission was not given.")}</div>);
-  else if (view.lastError && wf !== "SAVE_FAILED") banners.push(<div key="err" className="banner b-er"><div>✕ {errorText(view.lastError, lang)}<details><summary>{L("तकनीकी जानकारी", "Technical detail")}</summary><code lang="en">{view.lastError}</code></details></div></div>);
 
   // The card under the sphere.
   const savedVals = wf === "SAVED" && !stock && last?.replyId === "saved" ? last.values : null;
@@ -227,12 +243,11 @@ export function VoicePanel(p: PanelProps) {
     {/* The sphere never moves between states: the date keeps its space (hidden when not shown), the heading
         and caption keep a fixed height (app.css), and notices sit below the sphere. */}
     <div className="vhead"><div className="datel" style={{ visibility: wf === "IDLE" && atHome ? "visible" : "hidden" }}>{desk ? "" : dateLine(new Date(), lang)}</div>
-      <div className="vtext"><h1 id="vh" tabIndex={-1}>{head}</h1>
+      <div className="vtext"><h1 id="vh" tabIndex={-1} key={shake} className={tone ? `${tone}${shake ? " shake" : ""}` : undefined}>{head}</h1>
         <p id="vs" aria-live="polite">{cap}{view.interim ? <span className="tmp">{L("अस्थायी", "interim")}</span> : null}</p></div></div>
     <div className="stage">
       <button type="button" className={`orb ptt${card && !atHome ? " mini" : ""}${wf === "SAVING" ? " off" : ""}`} disabled={busy && !listening} {...ptt}
         aria-label={listening ? L("बोलिए, फिर छोड़िए", "Speak, then let go") : L("दबाए रखें और बोलें", "Hold to speak")}><OrbCanvas mode={orbMode} /></button>
-      {banners.length ? <div className="vban">{banners}</div> : null}
       <div id="vcard">{card}</div>
     </div>
     <div id="vx">{x}{simBlock}</div>

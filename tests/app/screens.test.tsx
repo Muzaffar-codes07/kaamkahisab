@@ -65,9 +65,16 @@ describe("final design: consent and the mic", () => {
     const unv = html(viewFor("UNVERIFIED", {}, { draft: DRAFT, pendingOperation: op }));
     expect(unv).toContain("पक्का नहीं"); expect(unv).toContain("op-77");
   });
-  it("a voice error is shown in plain words with the technical text folded away", () => {
-    const out = html(viewFor("IDLE", { lastError: "Recognition: network" }));
-    expect(out).toContain("इंटरनेट चाहिए"); expect(out).toContain("<details>");
+  it("a voice error turns the title red and shakes it; the caption gives only the cause; no error box", () => {
+    const err = viewFor("IDLE", { lastError: "Recognition: network", captions: [caption("voice_unavailable", {}, "आवाज़ नहीं पकड़ी गई, नंबर बटन से लिखिए।")] });
+    const out = html(err);
+    expect(out).toMatch(/<h1 id="vh"[^>]*class="err[^"]*"[^>]*>आवाज़ नहीं पकड़ी गई, नंबर बटन से लिखिए।<\/h1>/);
+    expect(out).toContain("इंटरनेट चाहिए — नेटवर्क देखकर फिर बोलिए");
+    expect(out).not.toContain('class="banner'); expect(out).not.toContain("<details>"); expect(out).not.toContain("Recognition: network");
+  });
+  it("a warning (nothing heard, not sure) is amber, not red; a normal title is neither", () => {
+    expect(html(viewFor("IDLE", { heardNothing: true }))).toMatch(/<h1 id="vh"[^>]*class="warn/);
+    expect(html(viewFor("IDLE"))).not.toMatch(/<h1 id="vh"[^>]*class="(err|warn)/);
   });
   it("mic permission denied offers the keypad", () => {
     const out = html(viewFor("IDLE", { lastError: "Recognition: not-allowed" }));

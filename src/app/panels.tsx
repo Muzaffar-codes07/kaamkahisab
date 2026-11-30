@@ -35,19 +35,18 @@ export function owedByContractor(batches: readonly Batch[], names: Readonly<Reco
 }
 
 /**
- * What she reads when voice fails: plain words with what to do next. The technical message
- * (from the browser or adapter) stays in the view for tests and is shown folded for support.
+ * The one-line cause and next step when voice fails, shown under the red title (the title itself
+ * says what didn't work). The technical message stays in the view for support and tests.
  */
 export function errorText(raw: string, lang: Lang = "hi"): string {
   const L = (hi: string, en: string) => (lang === "en" ? en : hi);
-  const type = L("या नीचे टाइप करके भरिए।", "or type it with the keypad.");
-  if (/not-allowed|service-not-allowed/.test(raw)) return L(`माइक की इजाज़त नहीं मिली। ब्राउज़र की सेटिंग में इस साइट के लिए माइक चालू कीजिए, ${type}`, `Microphone permission was not given. Allow the mic for this site in the browser settings, ${type}`);
-  if (/network/i.test(raw)) return L(`आवाज़ पहचानने के लिए इंटरनेट चाहिए। नेटवर्क देखकर फिर बोलिए, ${type}`, `Voice recognition needs the internet. Check the network and speak again, ${type}`);
-  if (/audio-capture/.test(raw)) return L(`माइक नहीं मिला। माइक देखकर फिर बोलिए, ${type}`, `No microphone was found. Check it and speak again, ${type}`);
-  if (/no-speech/.test(raw)) return L("कुछ सुनाई नहीं दिया। बटन दबाकर फिर से बोलिए।", "Nothing was heard. Press the button and speak again.");
-  if (/aborted/.test(raw)) return L("सुनना बीच में रुक गया। बटन दबाकर फिर से बोलिए।", "Listening stopped midway. Press the button and speak again.");
-  if (/language-not-supported|Speech recognition unavailable/.test(raw)) return L(`इस ब्राउज़र में बोलकर लिखना नहीं चलता। Chrome में खोलिए, ${type}`, `Voice input doesn't work in this browser. Open it in Chrome, ${type}`);
-  if (/hi-IN voice|Speech synthesis unavailable|Voice list/.test(raw)) return L("इस फ़ोन में हिंदी आवाज़ नहीं मिली, इसलिए जवाब लिखकर दिखाए जा रहे हैं।", "No voice was found on this phone, so replies are shown as text.");
-  if (/^Synthesis:|Speech construction/.test(raw)) return L("जवाब बोलकर नहीं सुनाया जा सका। ऊपर लिखा जवाब पढ़िए।", "The reply couldn't be read aloud. Read it above.");
-  return L("कुछ गड़बड़ हुई। फिर से कोशिश कीजिए।", "Something went wrong. Please try again.");
+  if (/not-allowed|service-not-allowed/.test(raw)) return L("माइक की इजाज़त नहीं मिली — ब्राउज़र में चालू कीजिए", "Microphone not allowed — turn it on in the browser");
+  if (/network/i.test(raw)) return L("इंटरनेट चाहिए — नेटवर्क देखकर फिर बोलिए", "Needs the internet — check the network and speak again");
+  if (/audio-capture/.test(raw)) return L("माइक नहीं मिला — माइक देखकर फिर बोलिए", "No microphone found — check it and speak again");
+  if (/no-speech/.test(raw)) return L("कुछ सुनाई नहीं दिया — फिर से बोलिए", "Nothing was heard — speak again");
+  if (/aborted/.test(raw)) return L("सुनना बीच में रुक गया — फिर से बोलिए", "Listening stopped — speak again");
+  if (/language-not-supported|Speech recognition unavailable/.test(raw)) return L("इस ब्राउज़र में आवाज़ नहीं चलती — Chrome में खोलिए", "Voice doesn't work in this browser — open it in Chrome");
+  if (/hi-IN voice|Speech synthesis unavailable|Voice list/.test(raw)) return L("हिंदी आवाज़ नहीं मिली — जवाब लिखकर दिखेंगे", "No voice to read aloud — replies are shown as text");
+  if (/^Synthesis:|Speech construction/.test(raw)) return L("जवाब बोला नहीं जा सका — ऊपर पढ़िए", "The reply couldn't be read aloud — read it above");
+  return L("कुछ गड़बड़ हुई — फिर से कोशिश कीजिए", "Something went wrong — try again");
 }

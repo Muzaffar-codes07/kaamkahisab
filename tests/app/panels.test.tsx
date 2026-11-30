@@ -77,15 +77,15 @@ describe("app panels: plain-Hindi errors (#23)", () => {
     ["Recognition: no-speech", "कुछ सुनाई नहीं दिया"],
     ["Speech recognition unavailable", "Chrome में खोलिए"],
     ["Requested hi-IN voice unavailable", "हिंदी आवाज़ नहीं मिली"],
-    ["Synthesis: synthesis-failed", "ऊपर लिखा जवाब पढ़िए"],
+    ["Synthesis: synthesis-failed", "ऊपर पढ़िए"],
     ["boom", "कुछ गड़बड़ हुई"],
   ])("%s → %s", (raw, expected) => {
     expect(errorText(raw)).toContain(expected);
   });
   it("the same messages exist in English for the English screen", () => {
-    expect(errorText("Recognition: network", "en")).toContain("needs the internet");
-    expect(errorText("Recognition: not-allowed", "en")).toContain("Microphone permission");
-    expect(errorText("boom", "en")).toBe("Something went wrong. Please try again.");
+    expect(errorText("Recognition: network", "en")).toContain("Needs the internet");
+    expect(errorText("Recognition: not-allowed", "en")).toContain("Microphone not allowed");
+    expect(errorText("boom", "en")).toBe("Something went wrong — try again");
   });
 });
 
