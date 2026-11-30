@@ -120,8 +120,8 @@ The four "unnatural" marks describe what the app did when the reply was tried by
 |---|---|---|
 | `not_understood` | it asked kitne pees diye | Recognition and parsing, not wording. The owner's screenshots show the app asking for the piece count after a correction with no read-back open (test log, 30 Nov 19:53) |
 | `cancelled` | i said 6 nahi 7 rupae i pasted the output and attached the img | Recognition, not wording. Chrome wrote "छे नहीं साथ रुपए" (साथ for saat); with no read-back open the app asked for the piece count (test log, 30 Nov 19:53) |
-| `readback.correct_rate` | Doesnt read out this reply at all , i dont think its identifying it attaching this img as well | Parsing in context, not wording. "बैच तीन का रेट ₹7" got the piece-count question (test log, 30 Nov 20:19). On its own, with no draft open, the parser reads it as a rate change on batch 3; the app's state at the time isn't visible. Separately, "…रेट सात रुपये कर दो" asks for the piece count because दो is read as a possible number (open finding, [`misheard.md`](misheard.md)) |
-| `readback.add_payment` | it aint identifying "batch" if batch comes then teen comes out as team in hindi  im attaching the img | Recognition, not wording. Chrome wrote बच for बैच, so the app said it didn't understand (test log, 30 Nov 20:21; also Vedanshu's 18:56–18:57 rows) |
+| `readback.correct_rate` | Doesnt read out this reply at all , i dont think its identifying it attaching this img as well | Parsing in context, not wording. "बैच तीन का रेट ₹7" got the piece-count question (test log, 30 Nov 20:19). On its own, with no draft open, the parser reads it as a rate change on batch 3; the app's state at the time isn't visible. Separately, "…रेट सात रुपये कर दो" asks for the piece count because दो is read as a possible number (fixed after the pass by #79; see [`misheard.md`](misheard.md)) |
+| `readback.add_payment` | it aint identifying "batch" if batch comes then teen comes out as team in hindi  im attaching the img | Recognition, not wording. Chrome wrote बच for बैच, so the app said it didn't understand (test log, 30 Nov 20:21; also Vedanshu's 18:56–18:57 rows). Since #80, बच followed by a batch number is read as बैच ([`misheard.md`](misheard.md)) |
 
 ## Caption check on the live app (Vedanshu, 30 Nov 20:32–20:55 IST)
 
@@ -162,7 +162,7 @@ Vedanshu spoke to the live app (built from 86295d0) on a CPH2661, Android 16, Ch
 ## Open findings
 
 - **`intro` is never spoken.** `formatReply` defines it, but nothing in `src/app` or `src/workflow` emits an `intro` reply, and the caption check never saw it. Wiring it up (or removing it) is a code change, left for after the code freeze.
-- **"…रेट सात रुपये कर दो" asks for the piece count.** See [`misheard.md`](misheard.md).
+- **Fixed (#79): "…रेट सात रुपये कर दो" asked for the piece count.** "कर दो" is now read as "do it", not 2. See [`misheard.md`](misheard.md).
 
 ## Not in Round 2 scope
 

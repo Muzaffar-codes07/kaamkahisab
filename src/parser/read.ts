@@ -41,6 +41,10 @@ export function tokenize(text: string): string[] {
     if ((words[i] === "kar" || words[i] === "कर") && (words[i + 1] === "do" || words[i + 1] === "दो")) {
       tokens.push("dijiye");
       i++;
+    } else if (words[i] === "बच" && words[i + 1] !== undefined && isNumberToken(words[i + 1]!)) {
+      // Chrome writes बच for "batch" (#80). Only "बच <number>" names a batch; बच alone stays
+      // an unknown word, so it can never point a payment at a batch nobody named.
+      tokens.push("बैच");
     } else tokens.push(words[i]!);
   }
   return tokens;
