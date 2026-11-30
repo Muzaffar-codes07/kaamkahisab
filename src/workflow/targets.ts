@@ -1,6 +1,6 @@
 // Saved-batch targeting, amendments, queries, and explanations.
 import type {
-  Batch, BatchId, BatchTarget, BatchValues, ExplanationRow, ParseResult, Reply, WorkflowDraft, WorkflowState,
+  Batch, BatchId, BatchTarget, BatchValues, ExplanationRow, ParseResult, Reply, ReplyValues, WorkflowDraft, WorkflowState,
 } from "../contract";
 import type { ControllerModel, ControllerTransition, TargetIntent, WorkflowDeps } from "./model";
 import {
@@ -130,6 +130,33 @@ function answerQuery(m: ControllerModel, r: TargetIntent, batch: Batch, deps: Wo
   const replies: Reply[] = r.kind === "explain"
     ? deps.explain(batch).map((row) => explainReply(batch.id, row))
     : [reply("query_balance", figures(batch, calc))];
+  return answer(m, replies, deps);
+}
+
+/** "कुल कितना बाकी है?": every saved batch that calculates, added in exact paise (#66). Records
+ * that don't calculate are counted and left out; a sum past the exact integer range is never
+ * stated. No batch is selected or changed, and an open draft keeps its figures. */
+export function onTotalQuery(m: ControllerModel, deps: WorkflowDeps): ControllerTransition {
+  if (inFlight(m)) return stay(m); // S4: the pending save is settled first.
+  return answer({ ...m, awaitingBatch: null }, [reply("total_owed", totalOwed(deps))], deps);
+}
+
+function totalOwed(deps: WorkflowDeps): ReplyValues {
+  const list = readList(deps);
+  if (list.status !== "READABLE") return { status: "unreadable" };
+  let totalPaise = 0, batchCount = 0, skippedCount = list.unreadable.length;
+  for (const batch of list.batches) {
+    const calc = deps.calculate(valuesOf(batch));
+    if (calc.status !== "VALID") { skippedCount += 1; continue; }
+    const next = totalPaise + calc.totals.remainingPaise;
+    if (!Number.isSafeInteger(next)) return { status: "too_large" };
+    totalPaise = next; batchCount += 1;
+  }
+  return { status: "ok", totalPaise, batchCount, skippedCount };
+}
+
+/** Speaks an answer. An open draft is then checked and read back afresh before any consent. */
+function answer(m: ControllerModel, replies: readonly Reply[], deps: WorkflowDeps): ControllerTransition {
   const openDraft = m.draft !== null && (m.state === "DRAFT" || m.state === "READBACK" || m.state === "AWAITING_CONFIRM");
   if (!openDraft) {
     const state: WorkflowState = m.state === "LISTENING" ? "IDLE" : m.state;

@@ -144,13 +144,16 @@ export type ParseResult =
   | { readonly kind: "incoming_or_handed_over"; readonly fields: DraftFields }
   | { readonly kind: "incoming_not_supported" }
   | { readonly kind: "query" | "explain"; readonly target: BatchTarget | null }
+  /** "कुल कितना बाकी है?": what is owed across every saved batch. Never selects a batch (#66). */
+  | { readonly kind: "query_total" }
   | { readonly kind: "confirm" | "cancel" | "replay" | "not_understood" };
 
 export type ReplyId = "intro" | "replay_offer" | "readback" | "clarify_field"
   | "unsupported_rate_basis" | "incoming_or_handed_over" | "incoming_not_supported"
   | "not_understood" | "saved" | "save_failed" | "unverified" | "conflict"
   | "query_balance" | "explain_gross" | "explain_received" | "explain_remaining"
-  | "rejected_count" | "cancelled" | "unreadable_record" | "voice_unavailable" | "tts_unavailable";
+  | "rejected_count" | "cancelled" | "unreadable_record" | "voice_unavailable" | "tts_unavailable"
+  | "total_owed";
 /** Formatting is pure text; A decides when to speak and mirrors it in captions. */
 export type ReplyValues = Readonly<Record<string, string | number>>;
 export interface Reply {

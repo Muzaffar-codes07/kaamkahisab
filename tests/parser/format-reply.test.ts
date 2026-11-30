@@ -15,6 +15,7 @@ const replies = {
   explain_received: { batchId: "3", receivedPaise: 4000 }, explain_remaining: { batchId: "3", remainingPaise: 8000 },
   rejected_count: { batchId: "3", rejectedCount: 2 }, cancelled: {},
   unreadable_record: { batchId: "3", status: "unreadable" }, voice_unavailable: {}, tts_unavailable: {},
+  total_owed: { status: "ok", totalPaise: 41500, batchCount: 3, skippedCount: 0 },
 } satisfies Record<ReplyId, ReplyValues>;
 
 function spoken(text: string) {

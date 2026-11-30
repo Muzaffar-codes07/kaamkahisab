@@ -9,7 +9,7 @@ import {
 import {
   onApplyResult, onLookupResult, onStorageChanged, reloadDraft, requestLookup,
 } from "./save";
-import { onTargetIntent, selectBatch } from "./targets";
+import { onTargetIntent, onTotalQuery, selectBatch } from "./targets";
 import type {
   BatchId, BatchTarget, ClarificationField, DraftFields, ParseContext, ParseResult,
   WorkflowEvent, WorkflowModel, WorkflowState,
@@ -149,6 +149,7 @@ function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): Contr
     case "query":
     case "explain":
       return onTargetIntent(m, r, deps);
+    case "query_total": return onTotalQuery(m, deps);
   }
 }
 

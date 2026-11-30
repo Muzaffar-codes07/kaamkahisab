@@ -80,7 +80,7 @@ export type Tag =
   | "PIECE" | "RUPEE" | "PAISA" | "GAVE" | "CAME" | "GOT" | "PER" | "DOZEN" | "HUNDRED" | "NAHI" | "YA"
   | "AUR" | "BATCH" | "NUMBER" | "KE" | "REJECT" | "WALE" | "RATE" | "KUCH" | "HAAN" | "SAHI" | "REHNE"
   | "DO_IMP" | "CANCEL" | "PHIR" | "SE" | "DOBARA" | "SUNAO" | "BOLO" | "REPEAT" | "KITNA" | "BAAKI"
-  | "SAMJHAO" | "HISAAB" | "BALANCE" | "GALAT" | "FILLER_OK" | "INCOMING_ME";
+  | "SAMJHAO" | "HISAAB" | "BALANCE" | "GALAT" | "FILLER_OK" | "INCOMING_ME" | "TOTAL";
 
 const TAGS: readonly (readonly [Tag, string])[] = [
   ["PIECE", "piece pieces pc pcs pis peace पीस पिस नग"],
@@ -121,6 +121,8 @@ const TAGS: readonly (readonly [Tag, string])[] = [
   ["BALANCE", "balance बैलेंस"],
   ["FILLER_OK", "ji hai hain bilkul जी है हैं बिल्कुल बिलकुल"],
   ["INCOMING_ME", "mujhe mujhko मुझे मुझको"],
+  // "कुल कितना बाकी", "सब मिलाकर कितना बाकी", "total baaki": the whole hisaab, not one batch (#66).
+  ["TOTAL", "kul kool total sab milakar milaakar mila-kar कुल टोटल सब मिलाकर"],
 ];
 
 const tagOf = new Map<string, Tag>();

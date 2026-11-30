@@ -127,12 +127,13 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
   </section>;
 }
 
-export function BatchActions({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "queryBalance" | "explain" | "retry"> }) {
+export function BatchActions({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "queryBalance" | "explain" | "retry" | "queryTotal"> }) {
   const waiting = busy(view), retryable = view.model.state === "UNVERIFIED" || view.model.state === "SAVE_FAILED" || view.model.suspended;
   return <div className="batch-actions">
     <button type="button" disabled={waiting || view.speaking} onClick={() => actions.queryBalance()}>कितना बाकी है?</button>
     <button type="button" disabled={waiting || view.speaking} onClick={() => actions.explain()}>हिसाब समझाओ</button>
     {retryable ? <button type="button" onClick={() => actions.retry()}>{view.model.state === "UNVERIFIED" ? "सेव हुआ या नहीं, जाँचिए" : "दोबारा खोलकर सुनाइए"}</button> : null}
+    <button type="button" disabled={waiting || view.speaking} onClick={() => actions.queryTotal()}>सब मिलाकर कितना बाकी?</button>
   </div>;
 }
 

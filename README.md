@@ -14,6 +14,7 @@ A worker-held spoken wage card. A home-based garment worker says, in Hindi, how 
 Around that core flow:
 
 - **What she is owed, at a glance:** every batch shows its "₹ बाकी", newest first, and a **कुल बाकी** card on top adds up what is still owed across all batches.
+- **Ask the total by voice:** "कुल कितना बाकी है?" (or "सब मिलाकर कितना बाकी?", or the button of that name) answers, for example, "तीन बैच मिलाकर कुल चार सौ पंद्रह रुपये बाकी।" No batch is selected. A record that can't be read or doesn't calculate is left out and the reply says so, and a total too large to be exact is never stated.
 - **Proof she can send:** a selected batch has a written statement (pieces × rate, received, remaining) with **WhatsApp पर भेजें** and **कॉपी करें**.
 - **Backup she controls:** **हिसाब का बैकअप** saves every batch, with its history, to one file, and restores it on a new phone. Restore re-checks every record and never overwrites a different batch.
 - **On her home screen, even offline:** the app can be installed like an app (Chrome's "Add to Home screen" / "Install app") and opens without a network, showing her saved hisaab; the keypad works offline.

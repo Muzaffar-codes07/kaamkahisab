@@ -381,7 +381,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
       if (!disposed && !view.model.pendingOperation && ["none", "fail_before_write", "ack_lost_after_write"].includes(simulation)) update({ simulation });
     },
     confirm: () => command({ kind: "confirm" }), cancel: () => command({ kind: "cancel" }),
-    replay: () => command({ kind: "replay" }), queryBalance: () => command({ kind: "query", target: null }),
+    replay: () => command({ kind: "replay" }), queryBalance: () => command({ kind: "query", target: null }), queryTotal: () => command({ kind: "query_total" }),
     explain: () => command({ kind: "explain", target: null }),
     retry: () => {
       if (view.model.state === "UNVERIFIED" || view.model.state === "SAVE_FAILED" || view.model.suspended) {
