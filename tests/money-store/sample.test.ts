@@ -81,6 +81,22 @@ describe("the demo's sample hisaab", () => {
       expect([...storage.records.keys()]).toEqual([]);
     });
   });
+  it("a real batch another tab saves during loading is never removed (review of #68)", () => {
+    for (const racing of ["1", "2"]) {
+      withMemoryStorage(({ storage }) => {
+        let calls = 0;
+        const result = loadSampleWith((change) => {
+          if (++calls === Number(racing)) { expect(apply(real(racing)).status).toBe("VERIFIED"); setContractor(racing, "असली सेठ"); }
+          return apply(change);
+        });
+        expect(result).toEqual({ status: "UNAVAILABLE" });
+        const list = listBatches();
+        expect(list.status === "READABLE" && list.batches.map((b) => [b.id, b.pieces])).toEqual([[racing, WORKED_EXAMPLE.draft.pieces]]);
+        expect(readContractors()).toEqual({ [racing]: "असली सेठ" });
+        expect(storage.records.has("kkh.sample")).toBe(false);
+      });
+    }
+  });
   it("while loading, every written batch is already marked as sample", () => {
     withMemoryStorage(() => {
       const seen: (readonly string[])[] = [];

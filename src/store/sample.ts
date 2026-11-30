@@ -56,8 +56,9 @@ function removeIds(storage: Storage, ids: readonly string[]): void {
 
 /** Loads the sample into an empty hisaab only: a real batch is never mixed with sample ones.
  * `write` is the store's verified apply (passed in by src/store/index.ts, avoiding an import cycle).
- * The sample marker is written first, so a batch written later is always known to be sample; any
- * failure after that removes every sample batch and name, and the marker last. */
+ * The sample marker is written first, so a batch written later is always known to be sample. Any
+ * failure after that removes only what this load wrote (a batch another tab saved meanwhile is
+ * never touched), and the marker last. */
 export function loadSampleWith(write: (change: FrozenChange) => ApplyResult, now: Date = new Date()): SampleResult {
   const storage = browserStorage();
   if (!storage) return { status: "UNAVAILABLE" };
@@ -68,18 +69,21 @@ export function loadSampleWith(write: (change: FrozenChange) => ApplyResult, now
   } catch {
     return { status: "UNAVAILABLE" };
   }
+  const written: string[] = [];
   try {
     storage.setItem(SAMPLE_KEY, marker);
     if (storage.getItem(SAMPLE_KEY) !== marker) throw new Error("sample marker not saved");
     for (const [index, sample] of SAMPLES.entries()) {
       const batchId = ids[index]!, createdAt = new Date(now.getTime() - sample.hoursAgo * HOUR).toISOString();
       const change: FrozenChange = { kind: "create", batchId, opId: `sample-${batchId}-${now.getTime()}`, expectedRevision: null, payload: { ...sample.values, createdAt } };
+      // A create with no expected revision fails rather than overwrite a batch another tab saved.
       if (write(change).status !== "VERIFIED") throw new Error("sample batch not saved");
+      written.push(batchId);
       if (setContractor(batchId, sample.contractor) !== "SAVED") throw new Error("sample name not saved");
     }
     return { status: "LOADED", count: ids.length };
   } catch {
-    try { removeIds(storage, ids); storage.removeItem(SAMPLE_KEY); } catch { /* still marked: removable, never backed up */ }
+    try { removeIds(storage, written); storage.removeItem(SAMPLE_KEY); } catch { /* still marked: removable, never backed up */ }
     return { status: "UNAVAILABLE" };
   }
 }
