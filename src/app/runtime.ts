@@ -1,13 +1,22 @@
 // Lane A app runtime: carries out the workflow's effects with the real lanes (or test
 // stand-ins) and feeds their results back as events. Plain TypeScript, no React.
 import type {
-  ApplyOptions, ApplyResult, BatchId, DraftFields, ExternalStorageChange, FrozenChange, ListBatchesResult, LookupResult,
+  ApplyOptions, ApplyResult, BatchId, DraftFields, ExternalStorageChange, FinalTranscript, FrozenChange, ListBatchesResult, LookupResult,
   ParseContext, ParseResult, Reply, ReplyId, ReplyValues, SaveSimulation, SpeechAdapter, Unsubscribe,
   SpeechCapabilities, SpeechEvent, WorkflowEffect, WorkflowEvent,
 } from "../contract";
 import type { BackupResult, RestoreSummary } from "../store/backup";
 import type { Cues } from "./cues";
 import { createWorkflow, defaultDeps, transition, type ControllerModel, type WorkflowDeps } from "../workflow";
+import { chooseTranscript } from "../parser/alternatives";
+
+/** At most this many whole-turn guesses are parsed for one turn. */
+const MAX_TURN_GUESSES = 6;
+/** The adapter's extra guesses for a final segment, if it sent any (see src/speech HeardTranscript). */
+function alternativesOf(t: FinalTranscript): readonly string[] {
+  const guesses = (t as FinalTranscript & { readonly alternatives?: unknown }).alternatives;
+  return Array.isArray(guesses) ? guesses.filter((g): g is string => typeof g === "string" && g.trim() !== "").slice(0, 2) : [];
+}
 
 /** The lanes the runtime calls. main.tsx passes the real modules; tests pass stand-ins. */
 export interface AppPorts {
@@ -149,6 +158,10 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   let sessionHeard = false;
   /** Final segments heard in the current turn, parsed together once the turn ends (TRD §3). */
   let sessionFinals = new Map<number, string>();
+  /** The recogniser's other guesses for each final segment of this turn (#24). */
+  let sessionAlternatives = new Map<number, readonly string[]>();
+  /** The turn just handed to the workflow, with every whole-turn guess, until its parse runs. */
+  let turnGuesses: { readonly text: string; readonly candidates: readonly string[] } | null = null;
   let recognitionSequence = 0;
   const consumedFinals = new Set<string>();
   let unsubscribeStore: Unsubscribe | undefined;
@@ -207,8 +220,11 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     switch (effect.type) {
       case "parse": {
         let parsed: ParseResult;
+        // Guesses belong only to the turn they were heard in: any other parse uses its text alone.
+        const candidates = turnGuesses?.text === effect.text ? turnGuesses.candidates : [effect.text];
+        turnGuesses = null;
         try {
-          parsed = parse(effect.text, effect.context);
+          parsed = chooseTranscript(candidates, effect.context, parse);
         } catch (cause) {
           fail(cause);
           return;
@@ -332,8 +348,22 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
   /** main creates the adapter with this receiver; initial capabilities are also
    * sampled here because its first callback may precede runtime construction.
    */
-  function heardSoFar(): string {
-    return [...sessionFinals.entries()].sort(([a], [b]) => a - b).map(([, text]) => text.trim()).filter(Boolean).join(" ");
+  function heardSoFar(swap?: { readonly segmentId: number; readonly text: string }): string {
+    return [...sessionFinals.entries()].sort(([a], [b]) => a - b)
+      .map(([id, text]) => (id === swap?.segmentId ? swap.text : text).trim()).filter(Boolean).join(" ");
+  }
+  /** The whole turn as first heard, then with one segment replaced by each of its other guesses. */
+  function turnCandidates(): string[] {
+    const candidates = [heardSoFar()];
+    for (const [segmentId, guesses] of [...sessionAlternatives.entries()].sort(([a], [b]) => a - b)) {
+      for (const text of guesses) candidates.push(heardSoFar({ segmentId, text }));
+    }
+    return [...new Set(candidates)].slice(0, MAX_TURN_GUESSES);
+  }
+  function clearTurn(): void {
+    sessionFinals = new Map();
+    sessionAlternatives = new Map();
+    turnGuesses = null;
   }
 
   function handleSpeechEvent(event: SpeechEvent): void {
@@ -352,18 +382,22 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         // Collect, don't parse yet: the recogniser splits a sentence at short pauses, and parsing
         // half of it would answer her mid-sentence and switch the mic off (TRD §3: parse on turn end).
         sessionFinals.set(t.segmentId, t.text);
+        sessionAlternatives.set(t.segmentId, alternativesOf(t));
         update({ lastFinal: heardSoFar(), interim: "" });
         return;
       }
       case "ended":
         if (event.sessionId === activeSession) {
-          const text = heardSoFar();
+          const text = heardSoFar(), candidates = turnCandidates();
           activeSession = null;
-          sessionFinals = new Map();
+          clearTurn();
           cue("listenStop");
           update({ listening: false, interim: "", heardNothing: !sessionHeard && !view.speaking });
-          // The whole turn is parsed once, as one transcript.
-          if (text && !view.speaking) dispatch({ type: "final_transcript", transcript: { sessionId: event.sessionId, segmentId: 0, text } });
+          // The whole turn is parsed once, as one transcript; its other guesses wait for that parse.
+          if (text && !view.speaking) {
+            turnGuesses = { text, candidates };
+            dispatch({ type: "final_transcript", transcript: { sessionId: event.sessionId, segmentId: 0, text } });
+          }
         }
         return;
       case "error":
@@ -373,7 +407,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
         if (!view.speaking) {
           // The turn failed: drop what it heard so far, so the "ended" that follows the error
           // doesn't parse half a sentence after the app has said voice is unavailable.
-          sessionFinals = new Map();
+          clearTurn();
           update({ listening: false });
           dispatch({ type: "speech_error", message: event.message });
         }
@@ -397,7 +431,7 @@ export function createAppRuntime(ports: AppPorts): AppRuntime {
     const sessionId = `app-speech-${++recognitionSequence}`;
     activeSession = sessionId;
     sessionHeard = false;
-    sessionFinals = new Map();
+    clearTurn();
     update({ listening: true, interim: "", lastFinal: "", heardNothing: false });
     cue("listenStart");
     try { ports.speech.start(sessionId); }
