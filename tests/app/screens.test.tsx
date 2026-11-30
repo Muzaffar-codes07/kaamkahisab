@@ -13,6 +13,7 @@ const actions: AppActions = {
   pressTalk: noop, releaseTalk: noop, selectBatch: noop, typedFields: noop, setSimulation: noop,
   confirm: noop, cancel: noop, replay: noop, queryBalance: noop, explain: noop, retry: noop,
   exportBackup: () => ({ status: "UNAVAILABLE", reason: "test" }), importBackup: () => ({ status: "UNAVAILABLE", added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 }),
+  setContractor: () => "UNAVAILABLE",
 };
 
 const DRAFT = { kind: "create", target: null, baseRevision: null, paymentDeltaPaise: null, values: { pieces: 20, ratePaise: 600, receivedPaise: 4000, source: "voice" } } as const;
@@ -21,7 +22,7 @@ function viewFor(state: WorkflowState, patch: Partial<AppView> = {}, model: obje
   return {
     model: { ...createWorkflow(), state, ...model },
     batches: null, captions: [], interim: "", lastFinal: "", notReady: [], simulation: "none",
-    listening: false, speaking: false, lastError: null,
+    listening: false, speaking: false, lastError: null, contractors: {},
     capabilities: { recognition: true, synthesis: true, hindiVoices: [] }, voiceURI: null, reducedFunction: false, heardNothing: false,
     ...patch,
   };

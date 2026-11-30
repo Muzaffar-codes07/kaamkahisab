@@ -172,3 +172,4 @@ export function subscribeToExternalChanges(listener: (change: ExternalStorageCha
 }
 
 export { exportBackup, importBackup, type BackupResult, type RestoreSummary } from "./backup";
+export { readContractors, setContractor, type Contractors, type SetContractorResult } from "./contractors";

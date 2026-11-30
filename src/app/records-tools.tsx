@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Batch } from "../contract";
 import type { RestoreSummary } from "../store/backup";
+import { MAX_CONTRACTOR_NAME } from "../store/contractors";
 import { formatPaise } from "./keypad";
 import { remainingOf } from "./panels";
 import type { AppActions, AppView } from "./runtime";
@@ -14,11 +15,12 @@ function hindiDate(value: string): string {
 }
 
 /** The written statement she can send to the contractor or keep as proof. Figures only from the saved record. */
-export function batchStatement(batch: Batch): string {
+export function batchStatement(batch: Batch, contractor?: string): string {
   const remaining = remainingOf(batch);
   const gross = remaining === null ? null : batch.pieces * batch.ratePaise;
   const lines = [
     `KaamKaHisab · बैच ${batch.id}${hindiDate(batch.createdAt) ? ` · ${hindiDate(batch.createdAt)}` : ""}`,
+    ...(contractor ? [`ठेकेदार: ${contractor}`] : []),
     `${batch.pieces} पीस × ${formatPaise(batch.ratePaise)} = ${gross === null ? "—" : formatPaise(gross)}`,
     `मिले: ${formatPaise(batch.receivedPaise)}`,
     `बाकी: ${remaining === null ? "—" : formatPaise(remaining)}`,
@@ -43,14 +45,51 @@ export async function shareStatement(text: string, b: Browser = browser()): Prom
   return "opened";
 }
 
-export function ShareBatch({ view }: { readonly view: AppView }) {
+/** What she sees after saving a name. */
+export function contractorNote(result: ReturnType<AppActions["setContractor"]>): string {
+  return result === "SAVED" ? "नाम सेव हो गया।" : result === "CLEARED" ? "नाम हटा दिया।" : "नाम सेव नहीं हो सका।";
+}
+
+/** Pure form for Node render tests; ContractorField owns the unsaved text. */
+export function ContractorForm({ text, note, known, onText, onSubmit }: {
+  readonly text: string; readonly note: string | null; readonly known: readonly string[];
+  readonly onText: (text: string) => void; readonly onSubmit: () => void;
+}) {
+  return <form className="contractor" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
+    <label htmlFor="contractor-name">किसका काम है? ठेकेदार का नाम</label>
+    <div className="contractor-row">
+      <input id="contractor-name" list="contractor-names" maxLength={MAX_CONTRACTOR_NAME} autoComplete="off" value={text}
+        onChange={(event) => onText(event.target.value)} />
+      <button type="submit">नाम सेव करें</button>
+    </div>
+    <datalist id="contractor-names">{known.map((name) => <option key={name} value={name} />)}</datalist>
+    {note ? <p role="status">{note}</p> : null}
+  </form>;
+}
+
+/** Who gave the work: typed once per batch, suggested from names she used before. */
+function ContractorField({ batchId, current, known, onSave }: {
+  readonly batchId: string; readonly current: string | undefined; readonly known: readonly string[];
+  readonly onSave: AppActions["setContractor"];
+}) {
+  const [text, setText] = useState(current ?? "");
+  const [note, setNote] = useState<string | null>(null);
+  return <ContractorForm text={text} note={note} known={known}
+    onText={(value) => { setText(value); setNote(null); }}
+    onSubmit={() => setNote(contractorNote(onSave(batchId, text)))} />;
+}
+
+export function ShareBatch({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "setContractor"> }) {
   const [note, setNote] = useState<string | null>(null);
   const list = view.batches, id = view.model.selectedBatchId;
   const batch = list?.status === "READABLE" && id ? list.batches.find((b) => b.id === id) : undefined;
   if (!batch) return null;
-  const text = batchStatement(batch);
+  const contractor = view.contractors[batch.id];
+  const known = [...new Set(Object.values(view.contractors))].sort((a, b) => a.localeCompare(b, "hi"));
+  const text = batchStatement(batch, contractor);
   return <section className="share-batch" aria-labelledby="share-heading">
-    <h2 id="share-heading">बैच {batch.id} का हिसाब भेजिए</h2>
+    <h2 id="share-heading">बैच {batch.id} का हिसाब</h2>
+    <ContractorField key={batch.id} batchId={batch.id} current={contractor} known={known} onSave={actions.setContractor} />
     <pre className="statement" lang="hi">{text}</pre>
     <div className="share-actions">
       <button type="button" onClick={() => { void shareStatement(text).then((r) => setNote(r === "cancelled" ? null : "भेजने के लिए खुल गया।")); }}>WhatsApp पर भेजें</button>
@@ -71,6 +110,7 @@ export function restoreMessage(summary: RestoreSummary): string {
   if (summary.alreadyHere) parts.push(`${summary.alreadyHere} पहले से यहीं थे`);
   if (summary.conflicts) parts.push(`${summary.conflicts} बैच इसी नंबर के अलग बैच से टकराए, उन्हें छोड़ दिया (यहाँ वाले नहीं बदले)`);
   if (summary.invalid) parts.push(`${summary.invalid} रिकॉर्ड जाँच में सही नहीं निकले, उन्हें नहीं जोड़ा`);
+  if (summary.names) parts.push(`${summary.names} ठेकेदार के नाम भी वापस आए`);
   return `${parts.join("; ")}।`;
 }
 

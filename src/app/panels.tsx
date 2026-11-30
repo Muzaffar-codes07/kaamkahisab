@@ -79,9 +79,24 @@ export function totalOwed(batches: readonly Batch[]): { readonly paise: number; 
   }
   return counted > 0 && Number.isSafeInteger(paise) ? { paise, counted } : null;
 }
+/** What is owed per contractor, largest first, batches without a name last. Empty when no batch is named. */
+export function owedByContractor(batches: readonly Batch[], names: Readonly<Record<string, string>>): { readonly name: string | null; readonly paise: number }[] {
+  const owed = new Map<string | null, number>();
+  for (const batch of batches) {
+    const remaining = remainingOf(batch);
+    if (remaining === null) continue;
+    const name = names[batch.id] ?? null;
+    owed.set(name, (owed.get(name) ?? 0) + remaining);
+  }
+  if (![...owed.keys()].some(name => name !== null)) return [];
+  return [...owed].map(([name, paise]) => ({ name, paise }))
+    .filter(group => Number.isSafeInteger(group.paise))
+    .sort((a, b) => (a.name === null ? 1 : 0) - (b.name === null ? 1 : 0) || b.paise - a.paise);
+}
 export function BatchList({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "selectBatch"> }) {
-  const list = view.batches;
+  const list = view.batches, names = view.contractors;
   const total = list?.status === "READABLE" ? totalOwed(list.batches) : null;
+  const byContractor = list?.status === "READABLE" ? owedByContractor(list.batches, names) : [];
   // Newest first: the batch she is most likely asking about is at the top.
   const batches = list?.status === "READABLE" ? [...list.batches].sort(batchDisplayOrder) : [];
   return <section className="batch-list" aria-labelledby="batches-heading">
@@ -89,6 +104,9 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
     {total && list?.status === "READABLE" ? <div className="total-owed" aria-label="कुल बाकी">
       <span>कुल बाकी</span><strong>{formatPaise(total.paise)}</strong>
       <small>{total.counted} बैच का जोड़{list.unreadable.length ? " · जो रिकॉर्ड पढ़े नहीं जा सके, वे इसमें नहीं हैं" : ""}</small>
+      {byContractor.length ? <ul className="owed-by" aria-label="किस ठेकेदार पर कितना बाकी">
+        {byContractor.map(group => <li key={group.name ?? ""}><span>{group.name ?? "बिना नाम"}</span><span>{formatPaise(group.paise)}</span></li>)}
+      </ul> : null}
     </div> : null}
     <p>{view.model.selectedBatchId ? `चुना हुआ: बैच ${view.model.selectedBatchId}` : "कोई बैच नहीं चुना। पूछने या बदलने के लिए नीचे से बैच चुनिए।"}</p>
     {list === null ? <p>हिसाब खुल रहा है…</p> : list.status === "UNREADABLE" ? <p role="status">हिसाब पढ़ा नहीं जा सका। इस सूची से कोई बाकी रकम नहीं दिखा सकते।</p>
@@ -96,7 +114,7 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
         {!list.batches.length && !list.unreadable.length ? <p>इस फ़ोन के ब्राउज़र में अभी कोई बैच सेव नहीं है।</p> : null}
         <ul>{batches.map(batch => { const remaining = remainingOf(batch); return <li key={batch.id}>
           <button type="button" disabled={busy(view)} aria-pressed={view.model.selectedBatchId === batch.id} onClick={() => actions.selectBatch(batch.id)}>
-            <span className="batch-head"><strong>बैच {batch.id}</strong><span className="due">{remaining === null ? "—" : `${formatPaise(remaining)} बाकी`}</span></span>
+            <span className="batch-head"><strong>बैच {batch.id}{names[batch.id] ? ` · ${names[batch.id]}` : ""}</strong><span className="due">{remaining === null ? "—" : `${formatPaise(remaining)} बाकी`}</span></span>
             <span>{batch.pieces} पीस · {formatPaise(batch.ratePaise)} हर पीस</span>
             <small>{dateLabel(batch.createdAt)}</small>
           </button>

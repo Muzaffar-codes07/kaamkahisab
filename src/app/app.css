@@ -236,6 +236,12 @@ input[aria-invalid="true"] { border-color: var(--bad-text); }
   border-radius: var(--radius);
 }
 .share-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.contractor { display: grid; gap: 6px; }
+.contractor label { font-weight: 600; }
+.contractor-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.contractor p { margin: 0; color: var(--muted); }
+.owed-by { grid-column: 1 / -1; list-style: none; margin: 6px 0 0; padding: 6px 0 0; border-top: 1px solid var(--line); display: grid; gap: 2px; }
+.owed-by li { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
 .backup > p { margin: 8px 0; color: var(--muted); }
 .backup .restore { display: grid; gap: 6px; margin-top: 8px; font-weight: 600; }
 .batch-list li > button[aria-pressed="true"] { border: 2px solid var(--accent); }

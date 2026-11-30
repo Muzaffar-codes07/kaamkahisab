@@ -31,7 +31,7 @@ export function AppScreen({ view, actions, demo = false }: { readonly view: AppV
       <BatchActions view={view} actions={actions} />
       <Keypad view={view} actions={actions} />
       <BatchList view={view} actions={actions} />
-      <ShareBatch view={view} />
+      <ShareBatch view={view} actions={actions} />
       <Explanation view={view} />
       <Backup actions={actions} />
       {demo ? <Simulations view={view} actions={actions} /> : null}

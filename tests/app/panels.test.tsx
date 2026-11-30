@@ -2,7 +2,7 @@ import { isValidElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AppActions, AppView, Caption } from "../../src/app/runtime";
-import { BatchActions, BatchList, errorText, Explanation, FigureSummary, Keypad, KeypadForm, Readiness, Simulations } from "../../src/app/panels";
+import { BatchActions, BatchList, errorText, Explanation, FigureSummary, Keypad, KeypadForm, owedByContractor, Readiness, Simulations } from "../../src/app/panels";
 import { formatPaise, initialKeypad, parseKeypad, rupeesToPaise, wholeCount } from "../../src/app/keypad";
 import { makeRuntime } from "./fakes";
 import { P01, fakeDeps, savedBatch } from "../workflow/fakes";
@@ -11,7 +11,8 @@ import { releaseOnFocusLoss } from "../../src/app/focus";
 const noop = () => {};
 const actions: AppActions = { pressTalk: noop, releaseTalk: noop, selectBatch: noop, typedFields: noop, setSimulation: noop,
   confirm: noop, cancel: noop, replay: noop, queryBalance: noop, explain: noop, retry: noop,
-  exportBackup: () => ({ status: "UNAVAILABLE", reason: "test" }), importBackup: () => ({ status: "UNAVAILABLE", added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 }) };
+  exportBackup: () => ({ status: "UNAVAILABLE", reason: "test" }), importBackup: () => ({ status: "UNAVAILABLE", added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 }),
+  setContractor: () => "UNAVAILABLE" };
 const batch = savedBatch("3", { ...P01, rejectedCount: 0, source: "voice" });
 function view(patch: Partial<AppView> = {}): AppView { return { ...makeRuntime().runtime.view(), ...patch }; }
 function nodes(node: ReactNode): { type: unknown; props: Record<string, unknown> }[] {
@@ -195,6 +196,29 @@ describe("app panels: plain-Hindi errors (#23)", () => {
     const out = renderToString(<Readiness view={view({ lastError: "Recognition: network" })} />);
     expect(out).toContain("इंटरनेट चाहिए"); expect(out).toContain("<details>"); expect(out).toContain("Recognition: network");
     expect(out.indexOf("इंटरनेट चाहिए")).toBeLessThan(out.indexOf("<details>"));
+  });
+});
+
+describe("app panels: what each contractor owes", () => {
+  const a = { ...savedBatch("1", { pieces: 10, rejectedCount: 0, ratePaise: 500, receivedPaise: 2000, source: "voice" }), createdAt: "2026-11-27T09:00:00.000Z" }; // ₹30
+  const b = { ...savedBatch("2", { ...P01, rejectedCount: 0, source: "voice" }), createdAt: "2026-11-28T09:00:00.000Z" }; // ₹80
+  const c = { ...savedBatch("3", { ...P01, rejectedCount: 0, source: "voice" }), createdAt: "2026-11-29T09:00:00.000Z" }; // ₹80
+  it("groups what is owed by name, largest first, with unnamed batches last", () => {
+    expect(owedByContractor([a, b, c], { 1: "सलमा बी", 3: "रमेश सेठ" })).toEqual([
+      { name: "रमेश सेठ", paise: 8000 }, { name: "सलमा बी", paise: 3000 }, { name: null, paise: 8000 },
+    ]);
+    expect(owedByContractor([a, b], { 1: "रमेश", 2: "रमेश" })).toEqual([{ name: "रमेश", paise: 11000 }]);
+  });
+  it("shows nothing extra until she names a batch", () => {
+    expect(owedByContractor([a, b], {})).toEqual([]);
+    const out = renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [a, b], unreadable: [] } })} actions={actions} />);
+    expect(out).not.toContain("owed-by");
+  });
+  it("the list shows each batch's contractor and the split under the total", () => {
+    const v = view({ batches: { status: "READABLE", batches: [a, b, c], unreadable: [] }, contractors: { 1: "सलमा बी", 3: "रमेश सेठ" } });
+    const out = renderToString(<BatchList view={v} actions={actions} />).replace(/<!--.*?-->/g, "");
+    expect(out).toContain("बैच 3 · रमेश सेठ"); expect(out).toContain("बैच 1 · सलमा बी");
+    expect(out).toContain("बिना नाम"); expect(out).toContain("₹190"); // the total is unchanged
   });
 });
 
