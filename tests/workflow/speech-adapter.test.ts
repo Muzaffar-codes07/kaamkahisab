@@ -9,7 +9,7 @@ const english = { voiceURI: "en-voice", name: "English test voice", lang: "en-US
 function browser(options: { prefixed?: boolean; noRecognition?: boolean; noSynthesis?: boolean; onEvent?: (e: SpeechEvent) => void } = {}) {
   const recognitions: FakeRecognition[] = [];
   class FakeRecognition {
-    lang = ""; continuous = false; interimResults = false;
+    lang = ""; continuous = false; interimResults = false; maxAlternatives = 1;
     onresult: ((e: ResultEvent) => void) | null = null;
     onerror: ((e: { error: string; message?: string }) => void) | null = null;
     onend: (() => void) | null = null;
@@ -239,5 +239,21 @@ describe("speech: playback and lifecycle", () => {
     b.adapter.dispose(); await rejection;
     expect(b.synthesis.cancel).toHaveBeenCalledOnce();
     await expect(b.adapter.speak("फिर", hindi.voiceURI)).rejects.toThrow("disposed");
+  });
+});
+
+describe("speech: the recogniser's other guesses (#24)", () => {
+  it("asks for three guesses and passes a final's other guesses along, best first, without repeats", () => {
+    const b = browser(); b.adapter.start("s1");
+    expect(b.recognitions[0]!.maxAlternatives).toBe(3);
+    b.recognitions[0]!.onresult?.({ results: [
+      { isFinal: true, 0: { transcript: "बीस पीस साथ रुपये" }, 1: { transcript: "बीस पीस सात रुपये" }, 2: { transcript: " बीस पीस साथ रुपये " } },
+    ] } as never);
+    expect(b.events).toContainEqual({ type: "final", transcript: { sessionId: "s1", segmentId: 0, text: "बीस पीस साथ रुपये", alternatives: ["बीस पीस सात रुपये"] } });
+  });
+  it("a final with no other guess is sent exactly as before", () => {
+    const b = browser(); b.adapter.start("s1");
+    b.emitResult([["बीस पीस", true]]);
+    expect(b.events).toContainEqual({ type: "final", transcript: { sessionId: "s1", segmentId: 0, text: "बीस पीस" } });
   });
 });

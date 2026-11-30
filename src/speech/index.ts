@@ -1,4 +1,10 @@
-import type { SpeechAdapter, SpeechAdapterOptions, SpeechCapabilities, SpeechEvent } from "../contract";
+import type { FinalTranscript, SpeechAdapter, SpeechAdapterOptions, SpeechCapabilities, SpeechEvent } from "../contract";
+
+/** A final result plus the recogniser's other guesses for the same audio, best first (#24).
+ * Still a FinalTranscript: the frozen contract is unchanged, and a reader may ignore them. */
+export type HeardTranscript = FinalTranscript & { readonly alternatives?: readonly string[] };
+/** The first guess plus up to two alternatives. */
+const MAX_ALTERNATIVES = 3;
 
 // Browser-only details stay in this lane. No parser, money, store or workflow dependency.
 interface RecognitionResult {
@@ -9,6 +15,7 @@ interface Recognition {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives?: number;
   onresult: ((event: { results: ArrayLike<RecognitionResult> }) => void) | null;
   onerror: ((event: { error: string; message?: string }) => void) | null;
   onend: (() => void) | null;
@@ -101,6 +108,7 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
       recognition.lang = options.lang;
       recognition.continuous = true;
       recognition.interimResults = true;
+      recognition.maxAlternatives = MAX_ALTERNATIVES;
       session = { id: sessionId, recognition, finals: new Set(), stopping: false };
       active = session;
       recognition.onresult = event => {
@@ -114,7 +122,13 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
           if (item.isFinal) {
             if (session.finals.has(i)) continue;
             session.finals.add(i);
-            emit({ type: "final", transcript: { sessionId, segmentId: i, text } });
+            const alternatives: string[] = [];
+            for (let k = 1; k < MAX_ALTERNATIVES; k++) {
+              const guess = item[k]?.transcript?.trim();
+              if (guess && guess !== text.trim() && !alternatives.includes(guess)) alternatives.push(guess);
+            }
+            const transcript: HeardTranscript = alternatives.length ? { sessionId, segmentId: i, text, alternatives } : { sessionId, segmentId: i, text };
+            emit({ type: "final", transcript });
           } else interim.push(text);
         }
         // Empty interim text explicitly clears any previous tentative caption.

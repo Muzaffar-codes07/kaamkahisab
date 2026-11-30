@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppPorts } from "../../src/app/runtime";
 import type { ExternalStorageChange, SpeechEvent } from "../../src/contract";
-import { FakeSpeech, heard, makeRuntime, notImplemented } from "./fakes";
+import { FakeSpeech, fakeParse, heard, makeRuntime, notImplemented } from "./fakes";
 import { fakeDeps, savedBatch, P01 } from "../workflow/fakes";
 
 const SENTENCE = "bees piece diye chhe rupaye chaalis mile";
@@ -236,5 +236,39 @@ describe("app wiring: recognition, playback, actions and lifecycle", () => {
     runtime.actions.pressTalk(); runtime.actions.typedFields(P01); await runtime.idle();
     expect(runtime.view()).toBe(snapshot); expect(unsubscribe).toHaveBeenCalledOnce();
     expect(speech.calls.filter(c => c === "dispose")).toHaveLength(1);
+  });
+});
+
+describe("app wiring: the recogniser's other guesses (#24)", () => {
+  const withGuesses = (sessionId: string, segmentId: number, text: string, alternatives: string[]): SpeechEvent =>
+    ({ type: "final", transcript: { sessionId, segmentId, text, alternatives } }) as SpeechEvent;
+  function turn(events: (session: string) => SpeechEvent[], overrides: Partial<AppPorts> = {}) {
+    const context = makeRuntime(overrides); context.runtime.actions.pressTalk();
+    const session = context.speech.calls.find(c => c.startsWith("start:"))!.slice(6);
+    for (const event of events(session)) context.speech.onEvent(event);
+    context.runtime.actions.releaseTalk(); context.speech.onEvent({ type: "ended", sessionId: session });
+    return context;
+  }
+  it("a sound-alike first guess with an understood second guess reads back the understood one", async () => {
+    const { runtime } = turn(s => [withGuesses(s, 0, "bees piece diye chai rupaye chaalis mile", [SENTENCE])]); await runtime.idle();
+    expect(runtime.view().lastFinal).toBe("bees piece diye chai rupaye chaalis mile"); // what was heard first stays visible
+    expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+    expect(runtime.view().model.draft?.values).toMatchObject({ pieces: 20, ratePaise: 600, receivedPaise: 4000 });
+  });
+  it("a guess for one part of a paused sentence is tried inside the whole turn", async () => {
+    const seen: string[] = [];
+    const { runtime } = turn(s => [final(s, 0, "bees piece diye"), withGuesses(s, 1, "chai rupaye chaalis mile", ["chhe rupaye chaalis mile"])],
+      { parse: (words, context) => { seen.push(words); return fakeParse(words, context); } });
+    await runtime.idle();
+    expect(seen).toEqual(["bees piece diye chai rupaye chaalis mile", SENTENCE]);
+    expect(runtime.view().model.state).toBe("AWAITING_CONFIRM");
+  });
+  it("guesses belong to their own turn: a later transcript is parsed alone", async () => {
+    const seen: string[] = [];
+    const { runtime } = turn(s => [withGuesses(s, 0, "kuch aur", ["kuch aur bhi"])],
+      { parse: (words, context) => { seen.push(words); return fakeParse(words, context); } });
+    await runtime.idle();
+    runtime.dispatch(heard("rehne do", 0, "external")); await runtime.idle();
+    expect(seen).toEqual(["kuch aur", "kuch aur bhi", "rehne do"]);
   });
 });
