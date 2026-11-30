@@ -5,8 +5,24 @@ const CACHE = "kkh-app-v1";
 const HOME = new URL("./", self.location).href;
 const SHELL = [HOME, "manifest.webmanifest", "favicon.svg", "icons/icon-192.png", "icons/icon-512.png"].map((path) => new URL(path, HOME).href);
 
+/** The page plus every same-scope file it links (its hashed JS and CSS, manifest, icons), so the app
+ * opens offline right after the first visit, not only after a later online reload. */
+async function precache() {
+  const cache = await caches.open(CACHE);
+  const page = await fetch(HOME, { cache: "no-store" });
+  if (!page.ok) throw new Error(`could not cache the app page: ${page.status}`);
+  const html = await page.clone().text();
+  const scope = new URL(HOME);
+  const linked = [...html.matchAll(/\s(?:src|href)="([^"]+)"/g)]
+    .map((match) => new URL(match[1], HOME))
+    .filter((url) => url.origin === scope.origin && url.pathname.startsWith(scope.pathname))
+    .map((url) => url.href);
+  await cache.put(HOME, page);
+  await cache.addAll([...new Set([...SHELL.filter((url) => url !== HOME), ...linked])]);
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
