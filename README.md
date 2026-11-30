@@ -41,7 +41,7 @@ Open https://tuhin-void.github.io/kaamkahisab/?demo in Chrome and allow the micr
 
 ![Read-back: the draft card with every figure, and the buttons to confirm, change or discard](docs/images/how-to/2-confirm.jpg)
 
-**3. Come back to a batch.** In **पुराना काम**, tap a batch. **सुनें** reads it again, **समझाओ** explains the calculation (*"20 × ₹7 = ₹140, उसमें से ₹40 मिले"*), and **इसमें बोलें** lets her speak about this batch, for example *"Pachaas rupaye aur mile"* to add a payment. Below, she can type who gave the work and send the batch's statement on WhatsApp.
+**3. Come back to a batch.** In **पुराना काम**, tap a batch. **सुनें** reads it again, **समझाओ** explains the calculation (*"20 × ₹7 = ₹140, उसमें से ₹40 मिले"*), and **इसमें बोलें** lets her speak about this batch, for example *"Batch ek mein pachaas rupaye aur mile"* to add a payment. Below, she can type who gave the work and send the batch's statement on WhatsApp.
 
 ![A saved batch: hear it, have it explained, or speak a payment; the contractor's name below](docs/images/how-to/3-batch.jpg)
 
