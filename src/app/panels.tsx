@@ -6,19 +6,39 @@ import { formatPaise, initialKeypad, parseKeypad, type KeypadValues } from "./ke
 import { batchDisplayOrder } from "../workflow";
 
 const busy = (view: AppView) => view.model.state === "SAVING" || view.model.state === "UNVERIFIED";
+const TYPE_INSTEAD = "या नीचे टाइप करके भरिए।";
+
+/**
+ * What she reads when voice fails: plain Hindi with what to do next. The technical message
+ * (from the browser or adapter) stays in the view for tests and is shown folded for support.
+ */
+export function errorText(raw: string): string {
+  if (/not-allowed|service-not-allowed/.test(raw)) return `माइक की इजाज़त नहीं मिली। ब्राउज़र की सेटिंग में इस साइट के लिए माइक चालू कीजिए, ${TYPE_INSTEAD}`;
+  if (/network/i.test(raw)) return `आवाज़ पहचानने के लिए इंटरनेट चाहिए। नेटवर्क देखकर फिर बोलिए, ${TYPE_INSTEAD}`;
+  if (/audio-capture/.test(raw)) return `माइक नहीं मिला। माइक देखकर फिर बोलिए, ${TYPE_INSTEAD}`;
+  if (/no-speech/.test(raw)) return "कुछ सुनाई नहीं दिया। बटन दबाकर फिर से बोलिए।";
+  if (/aborted/.test(raw)) return "सुनना बीच में रुक गया। बटन दबाकर फिर से बोलिए।";
+  if (/language-not-supported|Speech recognition unavailable/.test(raw)) return `इस ब्राउज़र में बोलकर लिखना नहीं चलता। Chrome में खोलिए, ${TYPE_INSTEAD}`;
+  if (/hi-IN voice|Speech synthesis unavailable|Voice list/.test(raw)) return "इस फ़ोन में हिंदी आवाज़ नहीं मिली, इसलिए जवाब लिखकर दिखाए जा रहे हैं।";
+  if (/^Synthesis:|Speech construction/.test(raw)) return "जवाब बोलकर नहीं सुनाया जा सका। ऊपर लिखा जवाब पढ़िए।";
+  return "कुछ गड़बड़ हुई। फिर से कोशिश कीजिए।";
+}
 
 export function Readiness({ view }: { readonly view: AppView }) {
-  const labels = { parser: "Understanding speech", "speech-text": "Read-back text", money: "Calculations", store: "Record storage" };
+  const labels = { parser: "बात समझना", "speech-text": "पढ़कर सुनाना", money: "हिसाब जोड़ना", store: "हिसाब सहेजना" };
   return <>
     {view.notReady.length ? <aside className="notice not-ready" role="status">
-      <strong>Some features are not ready yet</strong>
-      <p>{view.notReady.map(lane => labels[lane]).join(", ")}. Check the save status above; this notice is not a save receipt.</p>
+      <strong>कुछ हिस्से अभी तैयार नहीं हैं</strong>
+      <p>{view.notReady.map(lane => labels[lane]).join(", ")}। सेव हुआ या नहीं, ऊपर देखिए; यह सूचना सेव की रसीद नहीं है।</p>
     </aside> : null}
-    {!view.capabilities.recognition ? <aside className="notice">Voice input is unavailable here. Use the typed keypad below.</aside> : null}
+    {!view.capabilities.recognition ? <aside className="notice">यहाँ बोलकर लिखना नहीं चलता। नीचे टाइप करके भरिए।</aside> : null}
     {view.reducedFunction && view.model.state === "AWAITING_CONFIRM" ? <aside className="notice reduced" role="status">
-      <strong>Caption confirmation</strong><p>The read-back could not be spoken. Read every figure above, then explicitly confirm or correct it.</p>
+      <strong>पढ़कर पक्का कीजिए</strong><p>हिसाब बोलकर नहीं सुनाया जा सका। ऊपर हर संख्या पढ़िए, फिर “हाँ, सही है” दबाइए या सही संख्या बताइए।</p>
     </aside> : null}
-    {view.lastError ? <p className="error" role="status">{view.lastError}</p> : null}
+    {view.lastError ? <div className="error" role="status">
+      <p>{errorText(view.lastError)}</p>
+      <details><summary>तकनीकी जानकारी</summary><code lang="en">{view.lastError}</code></details>
+    </div> : null}
   </>;
 }
 
@@ -26,23 +46,23 @@ export function FigureSummary({ view }: { readonly view: AppView }) {
   const caption = [...view.captions].reverse().find(c => ["readback", "saved", "query_balance"].includes(c.replyId));
   if (!caption) return null;
   const v = caption.values;
-  const label = caption.developerFallback ? "Developer preview — not a completed read-back"
-    : caption.replyId === "saved" ? "Verified saved batch" : caption.replyId === "query_balance" ? "Saved batch details" : "Draft — not saved";
-  return <section className="figure-card" aria-label="Batch figures">
+  const label = caption.developerFallback ? "डेवलपर झलक — पढ़कर सुनाया नहीं गया"
+    : caption.replyId === "saved" ? "सेव हो गया, जाँचा हुआ" : caption.replyId === "query_balance" ? "सेव किए बैच का हिसाब" : "अभी सेव नहीं हुआ";
+  return <section className="figure-card" aria-label="बैच का हिसाब">
     <span className="badge">{label}</span>
-    {v.batchId ? <p>Batch {v.batchId}</p> : null}
+    {v.batchId ? <p>बैच {v.batchId}</p> : null}
     <dl className="figures">
-      <div><dt>Pieces handed over</dt><dd>{v.pieces ?? "—"}</dd></div>
-      <div><dt>Rate per piece</dt><dd>{formatPaise(v.ratePaise)}</dd></div>
-      <div><dt>Reported received</dt><dd>{formatPaise(v.receivedPaise)}</dd></div>
-      <div className="remaining"><dt>Remaining</dt><dd>{formatPaise(v.remainingPaise)}</dd></div>
+      <div><dt>पीस</dt><dd>{v.pieces ?? "—"}</dd></div>
+      <div><dt>हर पीस का रेट</dt><dd>{formatPaise(v.ratePaise)}</dd></div>
+      <div><dt>मिले</dt><dd>{formatPaise(v.receivedPaise)}</dd></div>
+      <div className="remaining"><dt>बाकी</dt><dd>{formatPaise(v.remainingPaise)}</dd></div>
     </dl>
   </section>;
 }
 
 function dateLabel(value: string): string {
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(date) : "Date unavailable";
+  return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("hi-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(date) : "तारीख नहीं मिली";
 }
 /** What is still owed on one saved batch; null when its figures don't calculate (never guessed). */
 export function remainingOf(batch: Batch): number | null {
@@ -65,25 +85,25 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
   // Newest first: the batch she is most likely asking about is at the top.
   const batches = list?.status === "READABLE" ? [...list.batches].sort(batchDisplayOrder) : [];
   return <section className="batch-list" aria-labelledby="batches-heading">
-    <h2 id="batches-heading">Your batches</h2>
-    {total && list?.status === "READABLE" ? <div className="total-owed" aria-label="Total still owed">
+    <h2 id="batches-heading">आपके बैच</h2>
+    {total && list?.status === "READABLE" ? <div className="total-owed" aria-label="कुल बाकी">
       <span>कुल बाकी</span><strong>{formatPaise(total.paise)}</strong>
       <small>{total.counted} बैच का जोड़{list.unreadable.length ? " · जो रिकॉर्ड पढ़े नहीं जा सके, वे इसमें नहीं हैं" : ""}</small>
     </div> : null}
-    <p>{view.model.selectedBatchId ? `Selected: batch ${view.model.selectedBatchId}` : "No batch selected. Choose one explicitly for a query or update."}</p>
-    {list === null ? <p>Loading records…</p> : list.status === "UNREADABLE" ? <p role="status">Records could not be read. No balance can be shown from this list.</p>
+    <p>{view.model.selectedBatchId ? `चुना हुआ: बैच ${view.model.selectedBatchId}` : "कोई बैच नहीं चुना। पूछने या बदलने के लिए नीचे से बैच चुनिए।"}</p>
+    {list === null ? <p>हिसाब खुल रहा है…</p> : list.status === "UNREADABLE" ? <p role="status">हिसाब पढ़ा नहीं जा सका। इस सूची से कोई बाकी रकम नहीं दिखा सकते।</p>
       : <>
-        {!list.batches.length && !list.unreadable.length ? <p>No saved batches in this browser yet.</p> : null}
+        {!list.batches.length && !list.unreadable.length ? <p>इस फ़ोन के ब्राउज़र में अभी कोई बैच सेव नहीं है।</p> : null}
         <ul>{batches.map(batch => { const remaining = remainingOf(batch); return <li key={batch.id}>
           <button type="button" disabled={busy(view)} aria-pressed={view.model.selectedBatchId === batch.id} onClick={() => actions.selectBatch(batch.id)}>
-            <span className="batch-head"><strong>Batch {batch.id}</strong><span className="due">{remaining === null ? "—" : `${formatPaise(remaining)} बाकी`}</span></span>
-            <span>{batch.pieces} pieces · {formatPaise(batch.ratePaise)} per piece</span>
-            <small>{dateLabel(batch.createdAt)} IST</small>
+            <span className="batch-head"><strong>बैच {batch.id}</strong><span className="due">{remaining === null ? "—" : `${formatPaise(remaining)} बाकी`}</span></span>
+            <span>{batch.pieces} पीस · {formatPaise(batch.ratePaise)} हर पीस</span>
+            <small>{dateLabel(batch.createdAt)}</small>
           </button>
         </li>; })}
         {list.unreadable.map(record => <li className="unreadable" key={record.key}>
-          <strong>{record.batchId ? `Batch ${record.batchId}` : "Record"} — unreadable</strong>
-          <span>Kept in storage. Select a readable batch; no balance is claimed for this record.</span>
+          <strong>{record.batchId ? `बैच ${record.batchId}` : "रिकॉर्ड"} — पढ़ा नहीं जा सका</strong>
+          <span>रिकॉर्ड मिटाया नहीं गया, और इसकी कोई बाकी रकम नहीं गिनी गई। कोई दूसरा बैच चुनिए।</span>
         </li>)}</ul>
       </>}
   </section>;
@@ -92,17 +112,18 @@ export function BatchList({ view, actions }: { readonly view: AppView; readonly 
 export function BatchActions({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "queryBalance" | "explain" | "retry"> }) {
   const waiting = busy(view), retryable = view.model.state === "UNVERIFIED" || view.model.state === "SAVE_FAILED" || view.model.suspended;
   return <div className="batch-actions">
-    <button type="button" disabled={waiting || view.speaking} onClick={() => actions.queryBalance()}>Remaining balance</button>
-    <button type="button" disabled={waiting || view.speaking} onClick={() => actions.explain()}>Hisaab samjhao</button>
-    {retryable ? <button type="button" onClick={() => actions.retry()}>{view.model.state === "UNVERIFIED" ? "Check pending save" : "Reload and read back again"}</button> : null}
+    <button type="button" disabled={waiting || view.speaking} onClick={() => actions.queryBalance()}>कितना बाकी है?</button>
+    <button type="button" disabled={waiting || view.speaking} onClick={() => actions.explain()}>हिसाब समझाओ</button>
+    {retryable ? <button type="button" onClick={() => actions.retry()}>{view.model.state === "UNVERIFIED" ? "सेव हुआ या नहीं, जाँचिए" : "दोबारा खोलकर सुनाइए"}</button> : null}
   </div>;
 }
 
+/** A testing aid shown only with ?demo, so it stays in English and says so. */
 export function Simulations({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "setSimulation"> }) {
   const options: readonly [SaveSimulation, string][] = [
     ["none", "Off"], ["fail_before_write", "Simulation: save fails before writing"], ["ack_lost_after_write", "Simulation: acknowledgement lost after writing"],
   ];
-  return <details className="simulations"><summary>Demo simulations</summary>
+  return <details className="simulations" lang="en"><summary>Demo simulations</summary>
     <fieldset disabled={view.model.pendingOperation !== null}>
       <legend>Simulation — synthetic testing only</legend>
       <p>These switches demonstrate save outcomes. They never change the figures or record a real payment.</p>
@@ -115,18 +136,18 @@ function explanationText(c: Caption): string | null {
   const v = c.values;
   switch (c.replyId) {
     case "explain_gross": return `${v.pieces} × ${formatPaise(v.ratePaise)} = ${formatPaise(v.grossPaise)}`;
-    case "explain_received": return `Reported received: ${formatPaise(v.receivedPaise)}`;
-    case "explain_remaining": return `Remaining: ${formatPaise(v.remainingPaise)}`;
-    case "rejected_count": return `Rejected pieces: ${v.rejectedCount} (no money deducted)`;
+    case "explain_received": return `मिले: ${formatPaise(v.receivedPaise)}`;
+    case "explain_remaining": return `बाकी: ${formatPaise(v.remainingPaise)}`;
+    case "rejected_count": return `रिजेक्ट: ${v.rejectedCount} पीस (पैसे नहीं कटे)`;
     default: return null;
   }
 }
 export function Explanation({ view }: { readonly view: AppView }) {
   const rows = view.captions.map(explanationText).filter((row): row is string => row !== null);
   return <section className="explanation" aria-labelledby="explanation-heading">
-    <h2 id="explanation-heading">Hisaab samjhao</h2>
-    <p>Explanation of a saved batch. Unconfirmed changes are excluded.</p>
-    {rows.length ? <ol>{rows.map((row, i) => <li key={i}>{row}</li>)}</ol> : <p>Choose a saved batch, then press “Hisaab samjhao”.</p>}
+    <h2 id="explanation-heading">हिसाब समझाओ</h2>
+    <p>सेव किए बैच का हिसाब। जो बदलाव अभी पक्के नहीं हुए, वे इसमें नहीं हैं।</p>
+    {rows.length ? <ol>{rows.map((row, i) => <li key={i}>{row}</li>)}</ol> : <p>कोई बैच चुनिए, फिर “हिसाब समझाओ” दबाइए।</p>}
   </section>;
 }
 
@@ -141,17 +162,17 @@ interface KeypadFormProps {
 /** Pure form for Node render tests; its wrapper only owns unsubmitted text. */
 export function KeypadForm({ values, kind, disabled, error, onChange, onSubmit }: KeypadFormProps) {
   const show = (field: keyof KeypadValues) => kind === "create" || (kind === "correct_rate" && field === "rate") || (kind === "add_payment" && field === "received") || (kind === "set_rejected" && field === "rejected");
-  const labels: Record<keyof KeypadValues, string> = { pieces: "Pieces handed over", rate: "Rate per piece (₹)", received: kind === "add_payment" ? "Additional payment (₹)" : "Reported received (₹)", rejected: "Rejected pieces (optional for a new batch)" };
+  const labels: Record<keyof KeypadValues, string> = { pieces: "कितने पीस", rate: "हर पीस का रेट (₹)", received: kind === "add_payment" ? "और कितने मिले (₹)" : "कितने पैसे मिले (₹)", rejected: "रिजेक्ट पीस (नए बैच में ज़रूरी नहीं)" };
   return <form className="keypad-form" onSubmit={event => { event.preventDefault(); if (!disabled) onSubmit(); }}>
-    <p>Typed input is marked as typed. It always needs a read-back and your explicit confirmation.</p>
+    <p>टाइप किया हिसाब भी पढ़कर सुनाया जाएगा, और आपके “हाँ” कहने पर ही सेव होगा।</p>
     <fieldset disabled={disabled}>
-      <legend>{kind === "create" ? "Enter batch figures" : "Correct this amendment"}</legend>
+      <legend>{kind === "create" ? "बैच का हिसाब भरिए" : "यह बदलाव ठीक कीजिए"}</legend>
       {(Object.keys(labels) as (keyof KeypadValues)[]).filter(show).map(field => <label htmlFor={`keypad-${field}`} key={field}>
         {labels[field]}<input id={`keypad-${field}`} name={field} inputMode={field === "rate" || field === "received" ? "decimal" : "numeric"} type="text" autoComplete="off"
           value={values[field]} onChange={event => onChange(field, event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? "keypad-error" : undefined} />
       </label>)}
       {error ? <p id="keypad-error" role="alert">{error}</p> : null}
-      <button type="submit">Read back typed figures</button>
+      <button type="submit">पढ़कर सुनाइए</button>
     </fieldset>
   </form>;
 }
@@ -168,7 +189,7 @@ function KeypadEditor({ view, submit }: { readonly view: AppView; readonly submi
     }} />;
 }
 export function Keypad({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "typedFields"> }) {
-  return <details className="keypad"><summary>Use the typed keypad</summary>
+  return <details className="keypad"><summary>टाइप करके भरिए</summary>
     <KeypadEditor key={`${view.model.draftRevision}-${view.model.draft?.kind ?? "new"}`} view={view} submit={actions.typedFields} />
   </details>;
 }
