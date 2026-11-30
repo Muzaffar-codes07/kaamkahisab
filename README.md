@@ -19,8 +19,12 @@ Around that core flow:
 - **On her home screen, even offline:** the app can be installed like an app (Chrome's "Add to Home screen" / "Install app") and opens without a network, showing her saved hisaab; the keypad works offline.
 - **Choosing a batch by voice:** when the app asks "कौन सा बैच?", she can say its number ("बैच दो", or just "दो") or "दूसरा" for the second batch in the list as shown. A number that matches no batch is asked again, never guessed.
 - **Hear and feel when it listens:** a short tone and vibration when the mic opens, and a tone when it closes.
+- **Who gave the work:** she can type the contractor's name on a saved batch (**ठेकेदार का नाम**, with names she used before suggested). The list shows it, the कुल बाकी card splits what is owed by contractor, the statement names them, and backups keep the names. A name never changes a figure.
+- **All in Hindi:** every label, button and status line is in Devanagari, the same script as the spoken replies. When voice fails, she reads what to do next in plain Hindi (for example "माइक की इजाज़त नहीं मिली…"); the technical detail is folded away for support.
 
 If a figure is missing or unclear, the app asks for that one figure and keeps the others. A typed keypad does the same job when speech isn't available; typed figures also need her read-back confirmation.
+
+When Chrome hears a sound-alike for a number (साथ "with" for सात "seven", बीच for बीस), the app looks at Chrome's other guesses for the same audio. It uses one only when the first guess wasn't understood and every understood guess gives the same figures. It never does so when any guess heard "या", and consent ("हाँ") only ever comes from the first guess. The read-back still asks "सही है?" before anything is saved.
 
 ## Run it with Docker
 
@@ -58,10 +62,11 @@ GitHub Pages is not enabled for this repository yet, so there is no live link. A
 
 ## Speech and privacy
 
-- **Hearing:** the app uses the browser's own speech recognition, set to Hindi (`hi-IN`). Use Chrome: Brave turns the speech service off, so the talk button does nothing there. Chrome only allows the microphone on `localhost` or HTTPS.
+- **Hearing:** the app uses the browser's own speech recognition, set to Hindi (`hi-IN`). Chrome only allows the microphone on `localhost` or HTTPS.
+- **Which browser:** use **Chrome on an Android phone** (tested). On a laptop, use **Google Chrome**. Chromium and Brave don't have Google's speech service, so recognition fails with a network error there (the app says so in Hindi and the keypad works). Google Chrome on Linux has no Hindi voice unless `speech-dispatcher` with a Hindi voice is installed, so replies show as captions only; that is the designed fallback, and she confirms from the screen.
 - **Speaking:** replies are written in Devanagari and spoken with the browser's Hindi voice. If a reply can't be spoken, it stays on screen as a caption and she confirms from that.
 - **Where speech is processed:** the browser may send her audio to its speech service, and spoken replies may use a network voice. So spoken figures can leave the device, even though saved records don't.
-- **Saved records:** they stay in this browser's `localStorage`, one JSON value per batch. There is no account, no server and no encryption, and anyone holding the unlocked phone can see them. Clearing the browser's data deletes them, unless she has made a backup file.
+- **Saved records:** they stay in this browser's `localStorage`, one JSON value per batch, plus a separate value for each contractor name she gives. There is no account, no server and no encryption, and anyone holding the unlocked phone can see them. Clearing the browser's data deletes them, unless she has made a backup file.
 - **Sharing and backup:** nothing leaves the phone unless she chooses to. "WhatsApp पर भेजें" opens her phone's share sheet, or WhatsApp, with the statement text; the backup is a file she keeps.
 - **Offline:** the installed app and her records open without a network, but speech recognition is the browser's online service, so offline she uses the keypad.
 - **What is not used:** no language model decides values, totals, confirmation or success. Every calculation is plain code on whole paise.
@@ -102,3 +107,4 @@ To show the save-outcome simulations (a save that fails before writing, or a los
 - **Per-dozen or per-hundred rates:** these aren't converted. The app says so and asks for the rate per piece.
 - **No automatic sync:** records live in the browser that saved them. Moving them is a backup file she makes and restores; a batch on the new phone with the same number as one in the file is kept, and the file's copy is skipped.
 - **Speech needs a network:** Chrome's recognition is an online service. Offline, the app opens and the keypad works.
+- **Contractor names are typed, not spoken:** the recogniser is unreliable with people's names, so a name is typed once per batch (earlier names are suggested).
