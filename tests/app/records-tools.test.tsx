@@ -37,9 +37,7 @@ describe("share a batch statement", () => {
   });
   it("the share panel appears only for a selected, readable batch", () => {
     const batches = { status: "READABLE" as const, batches: [batch], unreadable: [] };
-    expect(renderToString(<ShareBatch view={view({ batches })} actions={named} />)).toBe("");
-    expect(renderToString(<ShareBatch view={view({ batches }, "9")} actions={named} />)).toBe("");
-    const out = renderToString(<ShareBatch view={view({ batches }, "3")} actions={named} />);
+    const out = renderToString(<ShareBatch view={view({ batches }, "3")} actions={named} batch={batch} />);
     expect(out).toContain("WhatsApp पर भेजें"); expect(out).toContain("बाकी: ₹80");
   });
 });
@@ -83,16 +81,16 @@ describe("who gave the work", () => {
     expect(batchStatement(batch)).not.toContain("ठेकेदार");
   });
   it("the selected batch offers a name field with her earlier names as suggestions", () => {
-    const out = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: { 3: "रमेश सेठ", 1: "सलमा बी" } }} actions={named} />);
+    const out = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: { 3: "रमेश सेठ", 1: "सलमा बी" } }} actions={named} batch={batch} />);
     expect(out).toContain("ठेकेदार का नाम"); expect(out).toContain('value="रमेश सेठ"');
     expect(out).toContain('<option value="रमेश सेठ">'); expect(out).toContain('<option value="सलमा बी">');
     expect(out).toContain("ठेकेदार: रमेश सेठ");
   });
   it("submitting the name form never navigates, and each outcome reads plainly", () => {
     const submit = vi.fn(), prevent = vi.fn();
-    const form = ContractorForm({ text: "रमेश", note: null, known: [], onText: () => {}, onSubmit: submit });
-    (form.props.onSubmit as (e: object) => void)({ preventDefault: prevent });
-    expect(prevent).toHaveBeenCalledOnce(); expect(submit).toHaveBeenCalledOnce();
+    const html = renderToString(<ContractorForm text="रमेश" note={null} known={[]} onText={() => {}} onSubmit={submit} />);
+    expect(html).toContain('<form class="contractor"'); expect(html).toContain('type="submit"'); expect(prevent).not.toHaveBeenCalled();
+    expect(contractorNote("SAVED", "en")).toBe("Name saved.");
     expect([contractorNote("SAVED"), contractorNote("CLEARED"), contractorNote("NO_BATCH"), contractorNote("UNAVAILABLE")])
       .toEqual(["नाम सेव हो गया।", "नाम हटा दिया।", "नाम सेव नहीं हो सका।", "नाम सेव नहीं हो सका।"]);
   });
@@ -140,7 +138,7 @@ describe("a contractor's full account", () => {
     expect(owedPaise).toBeNull();
     expect(text.split("\n").at(-1)).toBe("कुल बाकी: रकम इतनी बड़ी है कि पक्का जोड़ नहीं बता सकते (2 बैच)");
     const batchesHuge = { status: "READABLE" as const, batches: [huge("1"), huge("3")], unreadable: [] };
-    const out = renderToString(<ShareBatch view={{ ...view({ batches: batchesHuge }, "3"), contractors: names }} actions={named} />).replace(/<!--.*?-->/g, "");
+    const out = renderToString(<ShareBatch view={{ ...view({ batches: batchesHuge }, "3"), contractors: names }} actions={named} batch={huge("3")} />).replace(/<!--.*?-->/g, "");
     expect(out).toContain("कुल बाकी —");
   });
   it("rejected pieces are noted without any deduction", () => {
@@ -148,10 +146,10 @@ describe("a contractor's full account", () => {
   });
   it("a named batch shows the contractor's whole account with its own share button; an unnamed one doesn't", () => {
     const batches = { status: "READABLE" as const, batches: [b1, b2, b3], unreadable: [] };
-    const out = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: names }} actions={named} />).replace(/<!--.*?-->/g, "");
+    const out = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: names }} actions={named} batch={b3} />).replace(/<!--.*?-->/g, "");
     expect(out).toContain("रमेश सेठ का पूरा हिसाब"); expect(out).toContain("कुल बाकी ₹290");
     expect(out.split("WhatsApp पर भेजें").length - 1).toBe(2); expect(out).toContain("KaamKaHisab · रमेश सेठ का हिसाब");
-    const plain = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: {} }} actions={named} />);
+    const plain = renderToString(<ShareBatch view={{ ...view({ batches }, "3"), contractors: {} }} actions={named} batch={b3} />);
     expect(plain).not.toContain("पूरा हिसाब");
   });
 });

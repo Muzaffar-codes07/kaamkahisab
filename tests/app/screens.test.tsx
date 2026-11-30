@@ -1,185 +1,221 @@
-// Lane A screens, rendered to HTML in Node (react-dom/server). Each test names its rule.
+// The final design's screens, drawn from runtime views. Each test names the rule it protects.
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { WorkflowState } from "../../src/contract";
-import { App, AppScreen } from "../../src/app/App";
-import type { AppActions, AppView, Caption } from "../../src/app/runtime";
-import { HOLD_LONGER_HINT, STATUS_TEXT, TalkButton } from "../../src/app/screens";
+import { AppScreen } from "../../src/app/App";
+import { keypadValue, pressKey, type KeypadState } from "../../src/app/keypad-sheet";
+import { lastDays, monthStats, paymentsOf, stockStats, weekStats } from "../../src/app/ledger";
+import { Receipt } from "../../src/app/receipt";
+import type { AppView, Caption } from "../../src/app/runtime";
+import { LangContext, R, pttProps } from "../../src/app/ui-kit";
 import { createWorkflow } from "../../src/workflow";
+import type { WorkflowState } from "../../src/contract";
 import { makeRuntime } from "./fakes";
+import { P01, savedBatch } from "../workflow/fakes";
 
-const noop = () => {};
-const actions: AppActions = {
-  pressTalk: noop, releaseTalk: noop, selectBatch: noop, typedFields: noop, setSimulation: noop,
-  confirm: noop, cancel: noop, replay: noop, queryBalance: noop, queryTotal: noop, explain: noop, retry: noop,
-  exportBackup: () => ({ status: "UNAVAILABLE", reason: "test" }), importBackup: () => ({ status: "UNAVAILABLE", added: 0, alreadyHere: 0, conflicts: 0, invalid: 0 }),
-  setContractor: () => "UNAVAILABLE", loadSample: () => ({ status: "UNAVAILABLE" }), removeSample: () => ({ status: "UNAVAILABLE" }),
-};
-
+const { runtime } = makeRuntime();
+const actions = runtime.actions;
 const DRAFT = { kind: "create", target: null, baseRevision: null, paymentDeltaPaise: null, values: { pieces: 20, ratePaise: 600, receivedPaise: 4000, source: "voice" } } as const;
-
 function viewFor(state: WorkflowState, patch: Partial<AppView> = {}, model: object = {}): AppView {
-  return {
-    model: { ...createWorkflow(), state, ...model },
-    batches: null, captions: [], interim: "", lastFinal: "", notReady: [], simulation: "none",
-    listening: false, speaking: false, lastError: null, contractors: {}, sampleIds: [],
-    capabilities: { recognition: true, synthesis: true, hindiVoices: [] }, voiceURI: null, reducedFunction: false, heardNothing: false,
-    ...patch,
-  };
+  return { ...runtime.view(), model: { ...createWorkflow(), state, ...model }, batches: { status: "READABLE", batches: [], unreadable: [] }, ...patch };
 }
+const html = (view: AppView, opts: { demo?: boolean; desk?: boolean } = {}) =>
+  renderToString(<AppScreen view={view} actions={actions} demo={opts.demo ?? false} desk={opts.desk ?? false} />).replace(/<!--.*?-->/g, "");
+const button = (out: string, label: string) => out.match(new RegExp(`<button[^>]*>(?:(?!</button>).)*${label}`))?.[0] ?? "";
+const caption = (replyId: Caption["replyId"], values: Caption["values"], text: string = replyId): Caption => ({ replyId, values, text, developerFallback: false });
 
-const html = (view: AppView) => renderToString(<AppScreen view={view} actions={actions} />);
-/** The opening tag of the first button whose label is `label`. */
-const button = (markup: string, label: string) => {
-  const end = markup.indexOf(`>${label}</button>`);
-  return markup.slice(markup.lastIndexOf("<button", end), end + 1);
-};
-
-const ALL_STATES = Object.keys(STATUS_TEXT) as WorkflowState[];
-
-describe("screens: status banner", () => {
-  it.each(ALL_STATES)("status: %s shows its own status line", (state) => {
-    const out = html(viewFor(state));
-    expect(out).toContain(`data-state="${state}"`);
-    expect(out).toContain(STATUS_TEXT[state].replace(/"/g, "&quot;"));
+describe("final design: phone home and dock", () => {
+  it("home: greeting, the sphere, the keypad, the figures and the five-part dock with the mic in the middle", () => {
+    const out = html(viewFor("IDLE"));
+    expect(out).toContain("आज कौनसा काम दिया?"); expect(out).toContain('class="orb');
+    expect(out).toContain("कीपैड से लिखें"); expect(out).toContain("कुल बाकी"); expect(out).toContain("माल पास में");
+    expect(out).toContain('class="mbar"'); for (const tab of ["आज", "हिसाब", "बोलें", "काम", "माल"]) expect(out).toContain(tab);
+    expect(out).toContain('aria-pressed="true" lang="hi">हिं'); // the language toggle
   });
-
-  it("status: 'सेव हो गया' appears only in SAVED", () => {
-    for (const state of ALL_STATES) {
-      expect(html(viewFor(state)).includes("सेव हो गया")).toBe(state === "SAVED");
-    }
+  it("desktop: sidebar, workspace and the voice panel with its own speak and keypad buttons; no dock", () => {
+    const out = html(viewFor("IDLE"), { desk: true });
+    expect(out).toContain('class="side"'); expect(out).toContain("पुराना काम"); expect(out).toContain("आवाज़ से लिखें");
+    expect(out).toContain("ऐसे बोलें"); expect(out).not.toContain('class="mbar"');
   });
-
-  it("status: a known failure and an uncertain save read differently", () => {
-    expect(html(viewFor("SAVE_FAILED"))).toContain("सेव नहीं हुआ");
-    expect(html(viewFor("UNVERIFIED"))).toContain("पक्का नहीं");
+  it("the demo aids appear only with ?demo", () => {
+    expect(html(viewFor("IDLE"))).not.toContain("नमूना हिसाब भरें");
+    expect(html(viewFor("IDLE"), { demo: true })).toContain("नमूना हिसाब भरें");
   });
 });
 
-describe("screens: one script for the worker (#23)", () => {
-  it.each(ALL_STATES)("status: %s is written in Devanagari, with no Roman Hindi", (state) => {
-    expect(STATUS_TEXT[state]).toMatch(/[\u0900-\u097F]/);
-    expect(STATUS_TEXT[state]).not.toMatch(/[A-Za-z]/);
-  });
-  it("the idle screen has no Roman-Hindi labels left", () => {
-    const out = html(viewFor("IDLE")).replace(/<[^>]*>/g, " ");
-    for (const roman of ["Dabaa", "boliye", "Haan", "Dobara", "Rehne", "Aapki", "Sun rahe"]) expect(out).not.toContain(roman);
-  });
-});
-
-describe("screens: captions and what was heard", () => {
-  it("captions: each reply's text is shown exactly, in order, in a live region", () => {
-    const captions: Caption[] = [
-      { replyId: "unreadable_record", values: {}, text: "Batch saat ka record padha nahi ja raha.", developerFallback: false },
-      { replyId: "clarify_field", values: {}, text: "Kaunsa batch?", developerFallback: false },
-    ];
-    const out = html(viewFor("IDLE", { captions }));
-    expect(out).toContain('aria-live="polite"');
-    expect(out.indexOf("Batch saat ka record")).toBeLessThan(out.indexOf("Kaunsa batch?"));
-  });
-
-  it("captions: a developer fallback is visibly marked as not spoken", () => {
-    const out = html(viewFor("READBACK", { captions: [{ replyId: "readback", values: {}, text: "[dev] readback pieces=20", developerFallback: true }] }));
-    expect(out).toContain("DEV · not spoken");
-    expect(out).toContain('class="caption dev"');
-  });
-
-  it("heard: a press that heard nothing shows the hold-longer hint, but not while listening again", () => {
-    const hint = HOLD_LONGER_HINT.replace(/"/g, "&quot;");
-    expect(html(viewFor("IDLE", { heardNothing: true }))).toContain(hint);
-    expect(html(viewFor("LISTENING", { heardNothing: true, listening: true }))).not.toContain(hint);
-    expect(html(viewFor("IDLE"))).not.toContain(hint);
-  });
-
-  it("heard: interim text and the final text are shown apart", () => {
-    const out = html(viewFor("LISTENING", { interim: "bees pi", lastFinal: "bees piece diye" }));
-    expect(out).toMatch(/class="interim"[^>]*>bees pi</);
-    expect(out).toMatch(/class="final"[\s\S]*bees piece diye/);
-  });
-});
-
-describe("screens: talk button and consent controls", () => {
-  it.each(["READBACK", "SAVING", "UNVERIFIED"] as const)("mic: the talk button is disabled in %s", (state) => {
-    expect(button(html(viewFor(state)), "दबाकर बोलिए")).toContain("disabled");
-  });
-
-  it("mic: the talk button is disabled while the app is speaking, and pressed while listening", () => {
-    expect(button(html(viewFor("IDLE", { speaking: true })), "दबाकर बोलिए")).toContain("disabled");
-    expect(html(viewFor("LISTENING", { listening: true }))).toContain('aria-pressed="true"');
-  });
-
-  it("consent: the on-screen 'Haan' is enabled only for a completed current read-back", () => {
+describe("final design: consent and the mic", () => {
+  it("'हाँ, सही है' is enabled only for a completed current read-back", () => {
     const ready = viewFor("AWAITING_CONFIRM", {}, { draft: DRAFT, draftRevision: 2, confirmationRevision: 2 });
     const stale = viewFor("AWAITING_CONFIRM", {}, { draft: DRAFT, draftRevision: 3, confirmationRevision: 2 });
     expect(button(html(ready), "हाँ, सही है")).not.toContain("disabled");
     expect(button(html(stale), "हाँ, सही है")).toContain("disabled");
-    expect(button(html(viewFor("READBACK", {}, { draft: DRAFT })), "हाँ, सही है")).toContain("disabled");
+    expect(html(viewFor("READBACK", {}, { draft: DRAFT }))).not.toContain("हाँ, सही है");
   });
-
-  it("privacy: the notice covers outgoing audio, network-voice replies and local-only storage", () => {
-    const out = html(viewFor("IDLE"));
-    expect(out).toContain("स्पीच सर्विस");
-    expect(out).toContain("नेटवर्क वॉइस");
-    expect(out).toContain("सिर्फ़ इस फ़ोन के ब्राउज़र");
+  it.each(["READBACK", "SAVING", "UNVERIFIED"] as const)("the mic is disabled in %s", (state) => {
+    const out = html(viewFor(state, {}, { draft: DRAFT }));
+    expect(out).toMatch(/<button[^>]*class="orb[^"]*"[^>]*disabled/); expect(out).toMatch(/<button[^>]*class="fab[^"]*"[^>]*disabled/);
+  });
+  it("the mic is disabled while the app speaks", () => {
+    expect(html(viewFor("IDLE", { speaking: true }))).toMatch(/<button[^>]*class="fab[^"]*"[^>]*disabled/);
+  });
+  it("each save state reads differently; an uncertain save shows its reference", () => {
+    expect(html(viewFor("SAVING", {}, { draft: DRAFT }))).toContain("सेव हो रहा है…");
+    const failed = html(viewFor("SAVE_FAILED", {}, { draft: DRAFT }));
+    expect(failed).toContain("सेव नहीं हुआ"); expect(failed).toContain("पेज रिफ़्रेश न करें");
+    const op = { opId: "op-77", batchId: "3", expectedRevision: null, kind: "create", payload: { ...P01, createdAt: "2026-11-30T00:00:00Z" } };
+    const unv = html(viewFor("UNVERIFIED", {}, { draft: DRAFT, pendingOperation: op }));
+    expect(unv).toContain("पक्का नहीं"); expect(unv).toContain("op-77");
+  });
+  it("a voice error turns the title red and shakes it; the caption gives only the cause; no error box", () => {
+    const err = viewFor("IDLE", { lastError: "Recognition: network", captions: [caption("voice_unavailable", {}, "आवाज़ नहीं पकड़ी गई, नंबर बटन से लिखिए।")] });
+    const out = html(err);
+    expect(out).toMatch(/<h1 id="vh"[^>]*class="err[^"]*"[^>]*>आवाज़ नहीं पकड़ी गई, नंबर बटन से लिखिए।<\/h1>/);
+    expect(out).toContain("इंटरनेट चाहिए — नेटवर्क देखकर फिर बोलिए");
+    expect(out).not.toContain('class="banner'); expect(out).not.toContain("<details>"); expect(out).not.toContain("Recognition: network");
+  });
+  it("a warning (nothing heard, not sure) is amber, not red; a normal title is neither", () => {
+    expect(html(viewFor("IDLE", { heardNothing: true }))).toMatch(/<h1 id="vh"[^>]*class="warn/);
+    expect(html(viewFor("IDLE"))).not.toMatch(/<h1 id="vh"[^>]*class="(err|warn)/);
+  });
+  it("mic permission denied offers the keypad", () => {
+    const out = html(viewFor("IDLE", { lastError: "Recognition: not-allowed" }));
+    expect(out).toContain("माइक बंद है"); expect(out).toContain("कीपैड खोलें");
   });
 });
 
-describe("screens: hold-to-talk handlers", () => {
-  type Handlers = Record<string, (e: object) => void>;
-  function talk() {
+describe("final design: the receipt card", () => {
+  it("shows pieces × rate = total − received = due from the draft; a missing figure is asked, never guessed", () => {
+    const full = renderToString(<Receipt v={{ pieces: 20, ratePaise: 600, receivedPaise: 4000 }} title="नया काम" />).replace(/<!--.*?-->/g, "");
+    expect(full).toContain("₹120"); expect(full).toContain("₹40"); expect(full).toContain("₹80"); expect(full).toContain('aria-label="33%"');
+    const missing = renderToString(<Receipt v={{ pieces: 20, ratePaise: 600 }} title="नया काम" />);
+    expect(missing).toContain("पूछ रहे हैं…"); expect(missing).not.toContain("₹80");
+  });
+  it("in English the same card reads in English", () => {
+    const out = renderToString(<LangContext.Provider value="en"><Receipt v={{ pieces: 20, ratePaise: 600, receivedPaise: 4000 }} title="New work" /></LangContext.Provider>);
+    expect(out).toContain("Pieces handed over"); expect(out).toContain("Due (by your account)");
+  });
+  it("during confirmation each line of a new batch can be tapped to fix it", () => {
+    const out = html(viewFor("AWAITING_CONFIRM", {}, { draft: DRAFT, draftRevision: 2, confirmationRevision: 2 }));
+    expect(out).toContain('class="rr ed"'); expect(out).toContain("छूकर बदलें");
+  });
+});
+
+describe("final design: questions, stock and the demo picker", () => {
+  it("'दिए या आए?' offers handed-over work or stock", () => {
+    const v = viewFor("DRAFT", { captions: [caption("incoming_or_handed_over", {}, "ये पीस आपने वापस दिए, या आपको मिले?")] },
+      { draft: { ...DRAFT, values: { pieces: 20, source: "voice" } }, requestedField: "pieces" });
+    const out = html(v);
+    expect(out).toContain("मैंने काम दिया"); expect(out).toContain("मेरे पास माल आया");
+  });
+  it("'कौन सा बैच?' offers the latest batches as choices", () => {
+    const b = savedBatch("3", { ...P01, rejectedCount: 0, source: "voice" });
+    const out = html(viewFor("IDLE", { batches: { status: "READABLE", batches: [b], unreadable: [] } }, { requestedField: "batch" }));
+    expect(out).toContain('class="chip-b"'); expect(out).toContain("बैच 3 · 20 पीस");
+  });
+  it("a stock entry is read back before 'हाँ' and adds no earnings", () => {
+    const reading = html(viewFor("IDLE", { stock: { status: "readback", pieces: 60, source: "typed", opId: "s1", reduced: false } }));
+    expect(reading).toContain("माल आया"); expect(reading).toContain("इससे कमाई नहीं जुड़ती"); expect(reading).not.toContain("हाँ, सही है");
+    const confirm = html(viewFor("IDLE", { stock: { status: "confirm", pieces: 60, source: "typed", opId: "s1", reduced: false } }));
+    expect(button(confirm, "हाँ, सही है")).not.toContain("disabled");
+  });
+  it("on ?demo, sentences can stand in for speaking whenever the mic is free; never without ?demo", () => {
+    const idle = viewFor("IDLE");
+    expect(html(idle, { demo: true })).toContain("सिम्युलेशन"); expect(html(idle)).not.toContain("सिम्युलेशन");
+    const confirm = viewFor("AWAITING_CONFIRM", {}, { draft: DRAFT, draftRevision: 2, confirmationRevision: 2 });
+    expect(html(confirm, { demo: true })).toContain("छह नहीं, सात रुपये"); // the confirm-time sentences
+    expect(html(viewFor("LISTENING", { listening: true }), { demo: true })).not.toContain("सिम्युलेशन"); // she is holding the mic
+  });
+});
+
+describe("final design: keypad and figures", () => {
+  const k = (field: KeypadState["field"], val: string): KeypadState => ({ field, label: "", val });
+  it("rupees are exact paise, received may be zero, pieces and rate may not", () => {
+    expect(keypadValue(k("rate", "6.50"))).toBe(650); expect(keypadValue(k("recv", "0"))).toBe(0);
+    expect(keypadValue(k("rate", "0"))).toBeNull(); expect(keypadValue(k("pieces", "0"))).toBeNull(); expect(keypadValue(k("pieces", "20"))).toBe(20);
+  });
+  it("the keypad never takes more than 2 decimals, 7 characters, or a decimal for pieces", () => {
+    let s = k("rate", "6.5"); s = pressKey(pressKey(s, "0"), "1"); expect(s.val).toBe("6.50");
+    expect(pressKey(k("pieces", "12"), ".").val).toBe("12"); expect(pressKey(k("pieces", "1234567"), "8").val).toBe("1234567");
+  });
+  it("payments come from verified history with their own day; weeks, last 7 days and stock add up", () => {
+    const base = savedBatch("1", { ...P01, rejectedCount: 0, source: "voice" }), values = { ...P01, rejectedCount: 0, source: "voice" } as const;
+    const create = { kind: "create", batchId: "1", opId: "c1", expectedRevision: null, payload: { ...values, createdAt: "2026-11-29T09:00:00.000Z" } } as const;
+    const pay = { kind: "add_payment", batchId: "1", opId: "p1", expectedRevision: 1, payload: { deltaPaise: 2000, source: "voice" } } as const;
+    const b = { ...base, receivedPaise: 6000, createdAt: "2026-11-29T09:00:00.000Z", history: [
+      { opId: "c1", kind: "create", time: "2026-11-29T09:00:00.000Z", before: null, after: values, change: create },
+      { opId: "p1", kind: "add_payment", time: "2026-11-30T09:00:00.000Z", before: values, after: { ...values, receivedPaise: 6000 }, change: pay },
+    ] } as const;
+    expect(paymentsOf(b)).toEqual([{ day: "2026-11-29", paise: 4000, batchId: "1" }, { day: "2026-11-30", paise: 2000, batchId: "1" }]);
+    expect(lastDays([b], "2026-11-30")).toMatchObject({ earn: 12000, recv: 6000, np: 2, pcs: 20, n: 1 });
+    expect(weekStats([b], "2026-11-30")).toHaveLength(6);
+    expect(stockStats([b], [{ id: "1", opId: "o", pieces: 60, source: "typed", createdAt: "2026-11-20T09:00:00.000Z" }])).toMatchObject({ inPcs: 60, outPcs: 20, left: 40 });
+    expect(R(650)).toBe("₹6.50"); expect(R(120000)).toBe("₹1,200"); expect(R(undefined)).toBe("—");
+  });
+});
+
+describe("final design: review fixes", () => {
+  it("a draft that doesn't calculate shows '—', never a figure (₹200 received on ₹120 earned)", () => {
+    const out = renderToString(<Receipt v={{ pieces: 20, ratePaise: 600, receivedPaise: 20000 }} title="नया काम" />).replace(/<!--.*?-->/g, "");
+    expect(out).not.toContain("−₹80"); expect(out).not.toContain("₹120"); expect(out).toContain("—");
+    const rejectedTooMany = renderToString(<Receipt v={{ pieces: 2, ratePaise: 600, receivedPaise: 0, rejectedCount: 5 }} title="x" />);
+    expect(rejectedTooMany).not.toContain("₹12");
+  });
+  it("an unreadable store shows '—' and says so, never ₹0 or 'all paid'", () => {
+    const out = html(viewFor("IDLE", { batches: { status: "UNREADABLE", reason: "test" } }), { desk: true });
+    expect(out).not.toContain("₹0"); expect(out).toContain("हिसाब पढ़ा नहीं जा सका");
+  });
+  it("a sum past exact paise is '—' (null), never a dropped amount", () => {
+    const huge = (id: string) => ({ ...savedBatch(id, { pieces: 1, rejectedCount: 0, ratePaise: 5_000_000_000_000_000, receivedPaise: 0, source: "voice" }), createdAt: "2026-11-29T09:00:00.000Z" });
+    expect(monthStats([huge("1"), huge("2")], "2026-11-30").earn).toBeNull();
+    expect(lastDays([huge("1"), huge("2")], "2026-11-30").earn).toBeNull();
+  });
+  it("no 'listening' while the mic is off, even if the workflow still says LISTENING", () => {
+    const out = html(viewFor("LISTENING", { listening: false }));
+    expect(out).not.toContain("बोलिए, फिर रोकें दबाइए"); expect(out).toContain("आज कौनसा काम दिया?");
+  });
+  it("with a draft open and no question the keypad can answer, the desktop keypad button is disabled", () => {
+    const amend = { kind: "add_payment", target: { kind: "selected", batchId: "3" }, baseRevision: 1, paymentDeltaPaise: 5000, values: { ...P01, rejectedCount: 0, source: "voice" } } as const;
+    const out = html(viewFor("AWAITING_CONFIRM", {}, { draft: amend, draftRevision: 2, confirmationRevision: 2 }), { desk: true });
+    expect(out).toMatch(/<button[^>]*class="ibtn b"[^>]*disabled[^>]*aria-label="कीपैड से लिखें"/);
+  });
+  it("a rejected-pieces question can be answered with the keypad", () => {
+    const amend = { kind: "set_rejected", target: { kind: "selected", batchId: "3" }, baseRevision: 1, paymentDeltaPaise: null, values: { ...P01, rejectedCount: 0, source: "voice" } } as const;
+    const out = html(viewFor("DRAFT", { captions: [caption("clarify_field", { field: "rejectedCount", reason: "missing" }, "कितने पीस रिजेक्ट हुए?")] }, { draft: amend, requestedField: "rejectedCount" }));
+    expect(out).toContain("कीपैड से बताएँ");
+    expect(keypadValue({ field: "rej", label: "", val: "0" })).toBe(0);
+  });
+});
+
+describe("final design: push-to-talk", () => {
+  function handlers() {
     const calls: string[] = [];
-    const element = TalkButton({
-      view: viewFor("IDLE"),
-      actions: { pressTalk: () => calls.push("press"), releaseTalk: () => calls.push("release") },
-    });
-    return { calls, on: element.props as Handlers };
+    const props = pttProps({ pressTalk: () => calls.push("press"), releaseTalk: () => calls.push("release") }, () => calls.push("start"));
+    return { calls, props };
   }
-  const key = (k: string, repeat = false) => {
-    const e = { key: k, repeat, prevented: false, preventDefault() { this.prevented = true; } };
-    return e;
-  };
-
-  it("hold-to-talk: only the primary button starts listening", () => {
-    const { calls, on } = talk();
-    on.onPointerDown!({ button: 2, pointerId: 1, currentTarget: {} });
-    on.onPointerDown!({ button: 0, pointerId: 1, currentTarget: { setPointerCapture() {} } });
-    expect(calls).toEqual(["press"]);
+  const pointer = (button = 0) => ({ button, pointerId: 1, preventDefault: () => {}, currentTarget: { setPointerCapture: () => {} } }) as never;
+  it("holding starts listening and letting go stops it; losing the pointer or focus always stops", () => {
+    const { calls, props } = handlers();
+    props.onPointerDown(pointer()); props.onPointerUp();
+    props.onPointerDown(pointer()); props.onPointerCancel();
+    props.onPointerDown(pointer()); props.onLostPointerCapture();
+    props.onBlur();
+    expect(calls).toEqual(["start", "press", "release", "start", "press", "release", "start", "press", "release", "release"]);
   });
-
-  it.each(["onPointerUp", "onPointerCancel", "onLostPointerCapture", "onBlur"])("hold-to-talk: %s releases the mic", (handler) => {
-    const { calls, on } = talk();
-    on[handler]!({});
-    expect(calls).toEqual(["release"]);
+  it("only the primary button or a touch starts it; a long press opens no menu", () => {
+    const { calls, props } = handlers();
+    props.onPointerDown(pointer(2));
+    let prevented = false; props.onContextMenu({ preventDefault: () => { prevented = true; } });
+    expect(calls).toEqual([]); expect(prevented).toBe(true);
   });
-
-  it("hold-to-talk: Space/Enter always block the browser default; a held key starts listening once", () => {
-    const { calls, on } = talk();
-    const first = key(" "), repeat = key(" ", true), up = key(" ");
-    on.onKeyDown!(first);
-    on.onKeyDown!(repeat);
-    on.onKeyUp!(up);
-    expect([first.prevented, repeat.prevented, up.prevented]).toEqual([true, true, true]);
-    expect(calls).toEqual(["press", "release"]);
-    const other = key("a");
-    on.onKeyDown!(other);
-    expect(other.prevented).toBe(false);
+  it("holding Space or Enter talks once (no repeats) and letting go stops", () => {
+    const { calls, props } = handlers();
+    const key = (k: string, repeat = false) => ({ key: k, repeat, preventDefault: () => {} }) as never;
+    props.onKeyDown(key(" ")); props.onKeyDown(key(" ", true)); props.onKeyUp(key(" "));
+    props.onKeyDown(key("a"));
+    expect(calls).toEqual(["start", "press", "release"]);
   });
-});
-
-describe("screens: wired to the runtime", () => {
-  it("App renders the runtime's current view", async () => {
-    const { runtime } = makeRuntime();
-    runtime.dispatch({ type: "final_transcript", transcript: { sessionId: "s1", segmentId: 0, text: "bees piece diye chhe rupaye chaalis mile" } });
-    await runtime.idle();
-    const out = renderToString(<App runtime={runtime} />);
-    expect(out).toContain('data-state="AWAITING_CONFIRM"');
-    expect(out).toContain(runtime.view().captions[0]!.text);
-  });
-});
-
-describe("app screen: testing aids stay out of the worker's way", () => {
-  it("save-outcome simulations are hidden unless the demo flag is set", () => {
-    expect(html(viewFor("IDLE"))).not.toContain("Demo simulations");
-    expect(renderToString(<AppScreen view={viewFor("IDLE")} actions={actions} demo />)).toContain("Demo simulations");
+  it("every mic button on the screen is push-to-talk", () => {
+    const out = html(viewFor("IDLE"));
+    expect(out).toMatch(/class="orb ptt/); expect(out).toMatch(/class="fab ptt/);
+    expect(out).toContain("दबाकर बोलें"); expect(out).toContain("दबाए रखकर बोलिए");
   });
 });

@@ -2,12 +2,13 @@
 // so the screens and tests can share them without loading the runtime itself.
 import type {
   ApplyOptions, ApplyResult, BatchId, DraftFields, ExternalStorageChange, FrozenChange, ListBatchesResult, LookupResult,
-  ParseContext, ParseResult, ReplyId, ReplyValues, SaveSimulation, SpeechAdapter, SpeechCapabilities, SpeechEvent,
+  ParseContext, ParseResult, ReplyId, ReplyValues, SaveSimulation, SpeechAdapter, SpeechCapabilities, SpeechEvent, SpeechVoice,
   Unsubscribe, WorkflowEvent,
 } from "../contract";
 import type { BackupResult, RestoreSummary } from "../store/backup";
 import type { Contractors, SetContractorResult } from "../store/contractors";
 import type { SampleResult } from "../store/sample";
+import type { AddStockResult, StockRecord } from "../store/stock";
 import type { Cues } from "./cues";
 import type { ControllerModel, WorkflowDeps } from "../workflow";
 
@@ -30,7 +31,15 @@ export interface AppPorts {
     readonly readSampleIds?: () => readonly string[];
     readonly loadSample?: () => SampleResult;
     readonly removeSample?: () => SampleResult;
+    /** Optional: stock (माल), pieces that came in, kept apart from money (see src/store/stock.ts). */
+    readonly listStock?: () => readonly StockRecord[];
+    readonly addStock?: (pieces: number, source: "voice" | "typed", opId: string) => AddStockResult;
+    /** Optional: names, sample ids or stock changed in another tab (batches have their own listener). */
+    readonly subscribeToSideChanges?: (listener: () => void) => Unsubscribe;
   };
+  /** Optional English replies and voices for the English screen language. Recognition stays hi-IN. */
+  readonly formatReplyEn?: (replyId: ReplyId, values: ReplyValues) => string;
+  readonly englishVoices?: () => readonly SpeechVoice[];
   readonly speech: SpeechAdapter;
   readonly workflowDeps?: WorkflowDeps;
   /** Optional sound/vibration when the mic opens and closes (see cues.ts). */
@@ -73,7 +82,20 @@ export interface AppView {
   readonly contractors: Contractors;
   /** Ids of the demo's sample batches, shown as "नमूना"; empty for her own hisaab. */
   readonly sampleIds: readonly string[];
+  /** Screen and reply language. */
+  readonly lang: Lang;
+  /** A summary a screen asked to read aloud (not a workflow reply). */
+  readonly notice: { readonly head: string; readonly text: string } | null;
+  /** The open stock entry, if any: read back, then an explicit "हाँ", then a verified write. */
+  readonly stock: StockFlow;
+  readonly stockRecords: readonly StockRecord[];
 }
+
+export type Lang = "hi" | "en";
+export type StockFlow =
+  | { readonly status: "idle" }
+  | { readonly status: "readback" | "confirm" | "saving" | "saved" | "failed"; readonly pieces: number;
+      readonly source: "voice" | "typed"; readonly opId: string; readonly reduced: boolean };
 
 export interface AppRuntime {
   readonly view: () => AppView;
@@ -110,4 +132,19 @@ export interface AppActions {
   /** Demo link only: fills an empty hisaab with the marked sample, or removes exactly that sample. */
   readonly loadSample: () => SampleResult;
   readonly removeSample: () => SampleResult;
+  readonly setLang: (lang: Lang) => void;
+  /** Clears the last voice error once she has seen it. */
+  readonly clearError: () => void;
+  /** Reads a screen's summary aloud and shows it in the voice panel. */
+  readonly announce: (head: string, text: string) => void;
+  readonly clearNotice: () => void;
+  /** Stock: start an entry (read back first), confirm it, discard it, or close a saved one. */
+  readonly startStock: (pieces: number, source: "voice" | "typed") => void;
+  readonly confirmStock: () => void;
+  /** After a failed save: read the entry back again before a new "हाँ". */
+  readonly retryStock: () => void;
+  readonly cancelStock: () => void;
+  readonly closeStock: () => void;
+  /** Answers "दिए या आए?" with "दिए": the open pieces become a handed-over batch, as if spoken. */
+  readonly answerHandedOver: () => void;
 }

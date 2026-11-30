@@ -1,4 +1,4 @@
-import type { FinalTranscript, SpeechAdapter, SpeechAdapterOptions, SpeechCapabilities, SpeechEvent } from "../contract";
+import type { FinalTranscript, SpeechAdapter, SpeechAdapterOptions, SpeechCapabilities, SpeechEvent, SpeechVoice } from "../contract";
 
 /** A final result plus the recogniser's other guesses for the same audio, best first (#24).
  * Still a FinalTranscript: the frozen contract is unchanged, and a reader may ignore them. */
@@ -62,6 +62,10 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
   function error(message: string) { emit({ type: "error", message }); }
   function hindiVoices(): SpeechSynthesisVoice[] {
     return synthesis?.getVoices().filter(v => v.lang.toLowerCase().replace("_", "-") === "hi-in") ?? [];
+  }
+  /** Hindi voices, plus English ones for the English screen language (listEnglishVoices). */
+  function speakableVoices(): SpeechSynthesisVoice[] {
+    return synthesis?.getVoices().filter(v => { const l = v.lang.toLowerCase().replace("_", "-"); return l === "hi-in" || l.startsWith("en"); }) ?? [];
   }
   function capabilities(): SpeechCapabilities {
     let voices: SpeechSynthesisVoice[] = [];
@@ -180,7 +184,7 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
       error("Speech synthesis unavailable"); return Promise.reject(new Error("Speech synthesis unavailable"));
     }
     let voice: SpeechSynthesisVoice | undefined;
-    try { voice = hindiVoices().find(v => v.voiceURI === voiceURI); }
+    try { voice = speakableVoices().find(v => v.voiceURI === voiceURI); }
     catch (cause) { error(`Voice list failed: ${String(cause)}`); return Promise.reject(new Error("Voice list unavailable")); }
     if (!voice) { error("Requested hi-IN voice unavailable"); return Promise.reject(new Error("Requested hi-IN voice unavailable")); }
     preparingSpeech = true;
@@ -192,7 +196,8 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
       let utterance: SpeechSynthesisUtterance;
       try { utterance = new Utterance(text); }
       catch (cause) { error(`Speech construction failed: ${String(cause)}`); reject(new Error("Speech construction failed")); return; }
-      utterance.lang = options.lang; utterance.voice = voice; utterance.rate = 0.9;
+      utterance.lang = voice.lang.toLowerCase().replace("_", "-").startsWith("en") ? voice.lang : options.lang;
+      utterance.voice = voice; utterance.rate = 0.9;
       const pending: Playback = { utterance, reject };
       playback = pending;
       const finish = (reason?: Error) => {
@@ -217,4 +222,16 @@ export function createSpeechAdapter(options: SpeechAdapterOptions): SpeechAdapte
   const adapter: SpeechAdapter = { capabilities, start, stop, speak, cancelSpeech, dispose };
   voicesChanged();
   return adapter;
+}
+
+/** English voices for the English screen language, Indian English first. Recognition stays hi-IN. */
+export function listEnglishVoices(): SpeechVoice[] {
+  try {
+    const voices = typeof window === "undefined" ? [] : window.speechSynthesis?.getVoices() ?? [];
+    return voices.filter(v => v.lang.toLowerCase().startsWith("en"))
+      .sort((a, b) => Number(/in$/i.test(b.lang)) - Number(/in$/i.test(a.lang)))
+      .map(({ name, lang, voiceURI, localService }) => ({ name, lang, voiceURI, localService }));
+  } catch {
+    return [];
+  }
 }

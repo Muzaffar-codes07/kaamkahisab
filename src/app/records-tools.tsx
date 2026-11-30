@@ -1,5 +1,6 @@
-// Lane A record tools: share one batch's statement (WhatsApp or any app) and back up / restore
-// every saved batch as a file. Nothing here changes a figure; restore re-verifies every record.
+// Lane A record tools, in the final design: a batch's statement and a contractor's whole account
+// (WhatsApp or copy), the contractor's name, backup / restore, and the demo link's sample. The
+// statements she sends stay in Hindi. Nothing here changes a figure; restore re-verifies every record.
 import { useState } from "react";
 import type { Batch } from "../contract";
 import type { RestoreSummary } from "../store/backup";
@@ -7,6 +8,7 @@ import { MAX_CONTRACTOR_NAME } from "../store/contractors";
 import { formatPaise } from "./keypad";
 import { remainingOf } from "./panels";
 import type { AppActions, AppView } from "./runtime";
+import { Ic, useL } from "./ui-kit";
 
 function hindiDate(value: string): string {
   const date = new Date(value);
@@ -75,8 +77,9 @@ export async function shareStatement(text: string, b: Browser = browser()): Prom
 }
 
 /** What she sees after saving a name. */
-export function contractorNote(result: ReturnType<AppActions["setContractor"]>): string {
-  return result === "SAVED" ? "नाम सेव हो गया।" : result === "CLEARED" ? "नाम हटा दिया।" : "नाम सेव नहीं हो सका।";
+export function contractorNote(result: ReturnType<AppActions["setContractor"]>, lang: "hi" | "en" = "hi"): string {
+  const L = (hi: string, en: string) => (lang === "en" ? en : hi);
+  return result === "SAVED" ? L("नाम सेव हो गया।", "Name saved.") : result === "CLEARED" ? L("नाम हटा दिया।", "Name removed.") : L("नाम सेव नहीं हो सका।", "The name couldn't be saved.");
 }
 
 /** Pure form for Node render tests; ContractorField owns the unsaved text. */
@@ -84,43 +87,45 @@ export function ContractorForm({ text, note, known, onText, onSubmit }: {
   readonly text: string; readonly note: string | null; readonly known: readonly string[];
   readonly onText: (text: string) => void; readonly onSubmit: () => void;
 }) {
+  const { L } = useL();
   return <form className="contractor" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
-    <label htmlFor="contractor-name">किसका काम है? ठेकेदार का नाम</label>
+    <label htmlFor="contractor-name">{L("किसका काम है? ठेकेदार का नाम", "Whose work is it? Contractor's name")}</label>
     <div className="contractor-row">
       <input id="contractor-name" list="contractor-names" maxLength={MAX_CONTRACTOR_NAME} autoComplete="off" value={text}
         onChange={(event) => onText(event.target.value)} />
-      <button type="submit">नाम सेव करें</button>
+      <button type="submit" className="btn sec">{L("नाम सेव करें", "Save name")}</button>
     </div>
     <datalist id="contractor-names">{known.map((name) => <option key={name} value={name} />)}</datalist>
-    {note ? <p role="status">{note}</p> : null}
+    {note ? <p className="k-sub" role="status">{note}</p> : null}
   </form>;
 }
 
-/** Who gave the work: typed once per batch, suggested from names she used before. */
 function ContractorField({ batchId, current, known, onSave }: {
   readonly batchId: string; readonly current: string | undefined; readonly known: readonly string[];
   readonly onSave: AppActions["setContractor"];
 }) {
+  const { lang } = useL();
   const [text, setText] = useState(current ?? "");
   const [note, setNote] = useState<string | null>(null);
   return <ContractorForm text={text} note={note} known={known}
     onText={(value) => { setText(value); setNote(null); }}
-    onSubmit={() => setNote(contractorNote(onSave(batchId, text)))} />;
+    onSubmit={() => setNote(contractorNote(onSave(batchId, text), lang))} />;
 }
 
-/** "WhatsApp पर भेजें" and "कॉपी करें" for one statement, with what happened in plain Hindi. */
+/** "WhatsApp पर भेजें" and "कॉपी करें" for one statement, with what happened in plain words. */
 function ShareButtons({ text }: { readonly text: string }) {
+  const { L } = useL();
   const [note, setNote] = useState<string | null>(null);
   return <>
     <div className="share-actions">
-      <button type="button" onClick={() => { void shareStatement(text).then((r) => setNote(r === "cancelled" ? null : "भेजने के लिए खुल गया।")); }}>WhatsApp पर भेजें</button>
-      <button type="button" onClick={() => {
+      <button type="button" className="btn pri" onClick={() => { void shareStatement(text).then((r) => setNote(r === "cancelled" ? null : L("भेजने के लिए खुल गया।", "Opened to send."))); }}>{L("WhatsApp पर भेजें", "Send on WhatsApp")}</button>
+      <button type="button" className="btn sec" onClick={() => {
         const clip = browser().navigator?.clipboard;
-        if (!clip) { setNote("कॉपी नहीं हो सका।"); return; }
-        void clip.writeText(text).then(() => setNote("कॉपी हो गया।"), () => setNote("कॉपी नहीं हो सका।"));
-      }}>कॉपी करें</button>
+        if (!clip) { setNote(L("कॉपी नहीं हो सका।", "Couldn't copy.")); return; }
+        void clip.writeText(text).then(() => setNote(L("कॉपी हो गया।", "Copied.")), () => setNote(L("कॉपी नहीं हो सका।", "Couldn't copy.")));
+      }}>{L("कॉपी करें", "Copy")}</button>
     </div>
-    {note ? <p role="status">{note}</p> : null}
+    {note ? <p className="k-sub" role="status">{note}</p> : null}
   </>;
 }
 
@@ -129,70 +134,42 @@ export function ContractorAccount({ name, batches, contractors, sampleIds = [] }
   readonly name: string; readonly batches: readonly Batch[]; readonly contractors: Readonly<Record<string, string>>;
   readonly sampleIds?: readonly string[];
 }) {
+  const { L } = useL();
   const statement = contractorStatement(name, batches, contractors, sampleIds);
-  return <div className="contractor-account">
-    <h3>{name} का पूरा हिसाब</h3>
-    <p className="account-total"><span>{statement.count} बैच</span><strong>कुल बाकी {statement.owedPaise === null ? "—" : formatPaise(statement.owedPaise)}</strong></p>
-    <details><summary>भेजने से पहले देखिए</summary><pre className="statement" lang="hi">{statement.text}</pre></details>
+  return <div className="card panel contractor-account">
+    <h2>{L(`${name} का पूरा हिसाब`, `${name}: whole account`)}</h2>
+    <p className="account-total"><span className="k-sub">{L(`${statement.count} बैच`, `${statement.count} batches`)}</span><strong className="num">{L("कुल बाकी", "Total due")} {statement.owedPaise === null ? "—" : formatPaise(statement.owedPaise)}</strong></p>
+    <details className="fold"><summary>{L("भेजने से पहले देखिए", "See before sending")}</summary><pre className="statement" lang="hi">{statement.text}</pre></details>
     <ShareButtons text={statement.text} />
   </div>;
 }
 
-export function ShareBatch({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "setContractor"> }) {
-  const list = view.batches, id = view.model.selectedBatchId;
-  const batch = list?.status === "READABLE" && id ? list.batches.find((b) => b.id === id) : undefined;
-  if (!batch || list?.status !== "READABLE") return null;
+/** On a batch's screen: who gave the work, the statement to send, and the contractor's whole account. */
+export function ShareBatch({ view, actions, batch }: { readonly view: AppView; readonly actions: Pick<AppActions, "setContractor">; readonly batch: Batch }) {
+  const { L } = useL();
+  const list = view.batches?.status === "READABLE" ? view.batches.batches : [batch];
   const contractor = view.contractors[batch.id];
   const known = [...new Set(Object.values(view.contractors))].sort((a, b) => a.localeCompare(b, "hi"));
   const text = batchStatement(batch, contractor, view.sampleIds.includes(batch.id));
-  return <section className="share-batch" aria-labelledby="share-heading">
-    <h2 id="share-heading">बैच {batch.id} का हिसाब</h2>
-    <ContractorField key={batch.id} batchId={batch.id} current={contractor} known={known} onSave={actions.setContractor} />
-    <pre className="statement" lang="hi">{text}</pre>
-    <ShareButtons text={text} />
-    {contractor ? <ContractorAccount name={contractor} batches={list.batches} contractors={view.contractors} sampleIds={view.sampleIds} /> : null}
-  </section>;
+  return <div className="extras">
+    <div className="card panel"><ContractorField key={batch.id} batchId={batch.id} current={contractor} known={known} onSave={actions.setContractor} /></div>
+    <div className="card panel"><h2>{L(`बैच ${batch.id} का हिसाब भेजें`, `Send batch ${batch.id}'s account`)}</h2>
+      <pre className="statement" lang="hi">{text}</pre><div style={{ marginTop: 10 }}><ShareButtons text={text} /></div></div>
+    {contractor ? <ContractorAccount name={contractor} batches={list} contractors={view.contractors} sampleIds={view.sampleIds} /> : null}
+  </div>;
 }
 
-/** What she reads after loading or removing the sample. */
-export function sampleNote(result: ReturnType<AppActions["loadSample"]>): string {
-  switch (result.status) {
-    case "LOADED": return `नमूना हिसाब भर गया: ${result.count} बैच, हर बैच पर "नमूना" लिखा है।`;
-    case "REMOVED": return "नमूना हिसाब हटा दिया। आपका कोई असली बैच नहीं बदला।";
-    case "ALREADY": return "नमूना हिसाब पहले से भरा है।";
-    case "NOT_EMPTY": return "नमूना सिर्फ़ खाली हिसाब में भरता है, ताकि असली बैच के साथ न मिले।";
-    case "NONE": return "कोई नमूना हिसाब नहीं है।";
-    default: return "नमूना हिसाब नहीं बदल सका।";
-  }
-}
-
-/** Demo link only: a first-time visitor fills an empty hisaab with the marked sample, or removes it. */
-export function SampleHisaab({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "loadSample" | "removeSample"> }) {
-  const [note, setNote] = useState<string | null>(null);
-  const list = view.batches, loaded = view.sampleIds.length > 0;
-  const empty = list?.status === "READABLE" && list.batches.length === 0 && list.unreadable.length === 0;
-  if (!loaded && !empty) return note ? <p className="sample-note" role="status">{note}</p> : null;
-  return <aside className="sample" aria-label="नमूना हिसाब">
-    {loaded ? <>
-      <p><strong>नमूना हिसाब भरा है</strong>: {view.sampleIds.length} बैच, 2 ठेकेदार, हर बैच पर "नमूना" लिखा है। कोई बैच चुनिए, "हिसाब समझाओ" दबाइए, या ठेकेदार का पूरा हिसाब भेजकर देखिए।</p>
-      <button type="button" onClick={() => setNote(sampleNote(actions.removeSample()))}>नमूना हटाएँ</button>
-    </> : <>
-      <p><strong>पहली बार?</strong> 3 बैच और 2 ठेकेदार का नमूना हिसाब भरकर देखिए कि ऐप क्या-क्या करता है। असली हिसाब से पहले एक बटन से हटा सकते हैं।</p>
-      <button type="button" onClick={() => { const result = actions.loadSample(); setNote(result.status === "LOADED" ? null : sampleNote(result)); }}>नमूना हिसाब भरें</button>
-    </>}
-    {note ? <p role="status">{note}</p> : null}
-  </aside>;
-}
-
-export function restoreMessage(summary: RestoreSummary): string {
-  if (summary.status === "INVALID") return "यह KaamKaHisab की बैकअप फ़ाइल नहीं है। कुछ नहीं बदला।";
-  if (summary.status === "UNAVAILABLE") return "इस ब्राउज़र में बैकअप वापस नहीं लाया जा सका। कुछ नहीं बदला।";
-  const parts = [`${summary.added} बैच वापस आए`];
-  if (summary.alreadyHere) parts.push(`${summary.alreadyHere} पहले से यहीं थे`);
-  if (summary.conflicts) parts.push(`${summary.conflicts} बैच इसी नंबर के अलग बैच से टकराए, उन्हें छोड़ दिया (यहाँ वाले नहीं बदले)`);
-  if (summary.invalid) parts.push(`${summary.invalid} रिकॉर्ड जाँच में सही नहीं निकले, उन्हें नहीं जोड़ा`);
-  if (summary.names) parts.push(`${summary.names} ठेकेदार के नाम भी वापस आए`);
-  return `${parts.join("; ")}।`;
+export function restoreMessage(summary: RestoreSummary, lang: "hi" | "en" = "hi"): string {
+  const en = lang === "en";
+  if (summary.status === "INVALID") return en ? "This is not a KaamKaHisab backup file. Nothing changed." : "यह KaamKaHisab की बैकअप फ़ाइल नहीं है। कुछ नहीं बदला।";
+  if (summary.status === "UNAVAILABLE") return en ? "The backup couldn't be restored in this browser. Nothing changed." : "इस ब्राउज़र में बैकअप वापस नहीं लाया जा सका। कुछ नहीं बदला।";
+  const parts = [en ? `${summary.added} batches restored` : `${summary.added} बैच वापस आए`];
+  if (summary.alreadyHere) parts.push(en ? `${summary.alreadyHere} were already here` : `${summary.alreadyHere} पहले से यहीं थे`);
+  if (summary.conflicts) parts.push(en ? `${summary.conflicts} clashed with a different batch of the same number and were skipped (the ones here are unchanged)` : `${summary.conflicts} बैच इसी नंबर के अलग बैच से टकराए, उन्हें छोड़ दिया (यहाँ वाले नहीं बदले)`);
+  if (summary.invalid) parts.push(en ? `${summary.invalid} records failed the check and were not added` : `${summary.invalid} रिकॉर्ड जाँच में सही नहीं निकले, उन्हें नहीं जोड़ा`);
+  if (summary.names) parts.push(en ? `${summary.names} contractor names restored too` : `${summary.names} ठेकेदार के नाम भी वापस आए`);
+  if (summary.stock) parts.push(en ? `${summary.stock} stock entries restored` : `${summary.stock} बार आया माल भी वापस आया`);
+  return `${parts.join("; ")}${en ? "." : "।"}`;
 }
 
 function download(json: string, now: Date = new Date()): void {
@@ -209,24 +186,57 @@ function download(json: string, now: Date = new Date()): void {
 }
 
 export function Backup({ actions }: { readonly actions: Pick<AppActions, "exportBackup" | "importBackup"> }) {
+  const { lang, L } = useL();
   const [note, setNote] = useState<string | null>(null);
-  return <details className="backup">
-    <summary>हिसाब का बैकअप</summary>
-    <p>फ़ोन बदलें या ब्राउज़र साफ़ करें, तो हिसाब इस फ़ाइल से वापस आ जाएगा। फ़ाइल अपने पास, या WhatsApp पर खुद को भेजकर रखिए।</p>
-    <button type="button" onClick={() => {
+  return <div className="card panel">
+    <h2>{L("हिसाब का बैकअप", "Backup")}</h2>
+    <p className="k-sub">{L("फ़ोन बदलें या ब्राउज़र साफ़ करें, तो हिसाब इस फ़ाइल से वापस आ जाएगा। फ़ाइल अपने पास, या WhatsApp पर खुद को भेजकर रखिए।", "If you change phones or clear the browser, your account comes back from this file. Keep it, or send it to yourself on WhatsApp.")}</p>
+    <div className="qa"><button type="button" className="btn sec" onClick={() => {
       const result = actions.exportBackup();
-      if (result.status !== "OK") { setNote("बैकअप नहीं बन सका।"); return; }
+      if (result.status !== "OK") { setNote(L("बैकअप नहीं बन सका।", "The backup couldn't be made.")); return; }
       download(result.json);
-      setNote(`${result.count} बैच की फ़ाइल बन गई${result.skipped ? ` (${result.skipped} पढ़े न जा सकने वाले रिकॉर्ड शामिल नहीं)` : ""}।`);
-    }}>बैकअप फ़ाइल बनाइए</button>
-    <label className="restore">बैकअप फ़ाइल से वापस लाइए
+      setNote(L(`${result.count} बैच की फ़ाइल बन गई${result.skipped ? ` (${result.skipped} पढ़े न जा सकने वाले रिकॉर्ड शामिल नहीं)` : ""}।`, `A file with ${result.count} batches was made${result.skipped ? ` (${result.skipped} unreadable records left out)` : ""}.`));
+    }}><Ic n="down" s={20} />{L("बैकअप फ़ाइल बनाइए", "Make a backup file")}</button></div>
+    <label className="restore">{L("बैकअप फ़ाइल से वापस लाइए", "Restore from a backup file")}
       <input type="file" accept="application/json,.json" onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";
         if (!file) return;
-        void file.text().then((text) => setNote(restoreMessage(actions.importBackup(text))), () => setNote("फ़ाइल पढ़ी नहीं जा सकी। कुछ नहीं बदला।"));
+        void file.text().then((text) => setNote(restoreMessage(actions.importBackup(text), lang)), () => setNote(L("फ़ाइल पढ़ी नहीं जा सकी। कुछ नहीं बदला।", "The file couldn't be read. Nothing changed.")));
       }} />
     </label>
+    {note ? <p className="k-sub" role="status">{note}</p> : null}
+  </div>;
+}
+
+/** What she reads after loading or removing the sample. */
+export function sampleNote(result: ReturnType<AppActions["loadSample"]>, lang: "hi" | "en" = "hi"): string {
+  const en = lang === "en";
+  switch (result.status) {
+    case "LOADED": return en ? `Sample loaded: ${result.count} batches, each marked "Sample".` : `नमूना हिसाब भर गया: ${result.count} बैच, हर बैच पर "नमूना" लिखा है।`;
+    case "REMOVED": return en ? "Sample removed. None of your real batches changed." : "नमूना हिसाब हटा दिया। आपका कोई असली बैच नहीं बदला।";
+    case "ALREADY": return en ? "The sample is already loaded." : "नमूना हिसाब पहले से भरा है।";
+    case "NOT_EMPTY": return en ? "The sample only loads into an empty account, so it never mixes with real batches." : "नमूना सिर्फ़ खाली हिसाब में भरता है, ताकि असली बैच के साथ न मिले।";
+    case "NONE": return en ? "There is no sample." : "कोई नमूना हिसाब नहीं है।";
+    default: return en ? "The sample couldn't change." : "नमूना हिसाब नहीं बदल सका।";
+  }
+}
+
+/** Demo link only: a first-time visitor fills an empty account with the marked sample, or removes it. */
+export function SampleHisaab({ view, actions }: { readonly view: AppView; readonly actions: Pick<AppActions, "loadSample" | "removeSample"> }) {
+  const { lang, L } = useL();
+  const [note, setNote] = useState<string | null>(null);
+  const list = view.batches, loaded = view.sampleIds.length > 0;
+  const empty = list?.status === "READABLE" && list.batches.length === 0 && list.unreadable.length === 0;
+  if (!loaded && !empty) return note ? <p className="k-sub" role="status">{note}</p> : null;
+  return <aside className="sample-card" aria-label={L("नमूना हिसाब", "Sample account")}>
+    {loaded ? <>
+      <p><strong>{L("नमूना हिसाब भरा है", "A sample account is loaded")}</strong>: {L(`${view.sampleIds.length} बैच, 2 ठेकेदार, हर बैच पर "नमूना" लिखा है।`, `${view.sampleIds.length} batches, 2 contractors, each marked "Sample".`)}</p>
+      <button type="button" className="btn sec" onClick={() => setNote(sampleNote(actions.removeSample(), lang))}>{L("नमूना हटाएँ", "Remove sample")}</button>
+    </> : <>
+      <p><strong>{L("पहली बार?", "First time?")}</strong> {L("3 बैच और 2 ठेकेदार का नमूना हिसाब भरकर देखिए कि ऐप क्या-क्या करता है। असली हिसाब से पहले एक बटन से हटा सकते हैं।", "Load a sample of 3 batches and 2 contractors to see what the app does. One button removes it before your real account.")}</p>
+      <button type="button" className="btn pri" onClick={() => { const r = actions.loadSample(); setNote(r.status === "LOADED" ? null : sampleNote(r, lang)); }}>{L("नमूना हिसाब भरें", "Load sample")}</button>
+    </>}
     {note ? <p role="status">{note}</p> : null}
-  </details>;
+  </aside>;
 }

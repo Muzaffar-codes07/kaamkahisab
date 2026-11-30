@@ -172,9 +172,23 @@ export function subscribeToExternalChanges(listener: (change: ExternalStorageCha
   return () => target.removeEventListener("storage", handleStorage);
 }
 
+/** Names, sample ids or stock changed in another tab. They never touch a figure, so a plain
+ * re-read is enough (batch keys have their own listener above). */
+export function subscribeToSideChanges(listener: () => void): Unsubscribe {
+  const storage = browserStorage();
+  if (!storage) return () => {};
+  function handleStorage({ storageArea, key }: StorageEvent) {
+    if (storageArea !== storage || key === null) return;
+    if (key.startsWith("kkh.contractor.") || key.startsWith("kkh.stock.") || key === "kkh.sample") listener();
+  }
+  window.addEventListener("storage", handleStorage);
+  return () => window.removeEventListener("storage", handleStorage);
+}
+
 export { exportBackup, importBackup, type BackupResult, type RestoreSummary } from "./backup";
 export { readContractors, setContractor, type Contractors, type SetContractorResult } from "./contractors";
 export { readSampleIds, removeSample, type SampleResult } from "./sample";
+export { addStock, listStock, restoreStock, type AddStockResult, type StockRecord } from "./stock";
 
 /** The demo link's sample hisaab, written through the same verified apply as every batch. */
 export function loadSample(now: Date = new Date()): SampleResult {

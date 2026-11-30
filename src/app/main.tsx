@@ -2,9 +2,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { formatReply } from "../speech-text";
+import { formatReplyEn } from "../speech-text/en";
 import { parse } from "../parser";
-import { createSpeechAdapter } from "../speech";
-import { apply, exportBackup, importBackup, listBatches, loadSample, lookup, readContractors, readSampleIds, removeSample, setContractor, subscribeToExternalChanges } from "../store";
+import { createSpeechAdapter, listEnglishVoices } from "../speech";
+import { addStock, apply, exportBackup, importBackup, listBatches, listStock, loadSample, lookup, readContractors, readSampleIds, removeSample, setContractor, subscribeToExternalChanges, subscribeToSideChanges } from "../store";
 import { App } from "./App";
 import { createAppRuntime, type AppRuntime } from "./runtime";
 import { releaseOnFocusLoss } from "./focus";
@@ -24,7 +25,11 @@ runtime = createAppRuntime({
   store: {
     apply, lookup, listBatches, subscribeToExternalChanges, exportBackup, importBackup, readContractors, setContractor,
     readSampleIds, loadSample: () => loadSample(), removeSample,
+    listStock, addStock: (pieces, source, opId) => addStock(pieces, source, opId),
+    subscribeToSideChanges,
   },
+  formatReplyEn,
+  englishVoices: listEnglishVoices,
   speech,
   cues: createCues(),
 });
