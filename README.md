@@ -58,9 +58,18 @@ You need Node.js 24 (see `.nvmrc`).
 
 On Windows, run tests through `npm test`. It starts vitest with an upper-case drive letter, because a lower-case `c:\` working directory makes every suite fail.
 
-## Live link (optional)
+## Live link
 
-GitHub Pages is not enabled for this repository yet, so there is no live link. A repository admin must set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. After that, run **Actions → Deploy to GitHub Pages → Run workflow** on `main`; the workflow is manual-only and publishes to <https://muzaffar-codes07.github.io/kaamkahisab/>. The speech test page will be at `/kaamkahisab/speech-test.html` on that site. The live link is HTTPS, so on a phone the microphone works and the app can be installed from there.
+**https://tuhin-void.github.io/kaamkahisab/** is the app over HTTPS, so on a phone the microphone works and the app can be installed. For judges and first-time visitors, use **https://tuhin-void.github.io/kaamkahisab/?demo** (the sample hisaab). The speech test page is at `/kaamkahisab/speech-test.html`.
+
+It is served by GitHub Pages from Tuhin's fork, `Tuhin-void/kaamkahisab`, because only a repository admin can turn Pages on here. The fork runs this repository's own manual workflow, **Deploy to GitHub Pages**. To publish the latest `main`:
+
+```sh
+gh repo sync Tuhin-void/kaamkahisab
+gh workflow run pages.yml -R Tuhin-void/kaamkahisab --ref main
+```
+
+If an admin turns Pages on for this repository (**Settings → Pages → Source: GitHub Actions**), the same workflow publishes to <https://muzaffar-codes07.github.io/kaamkahisab/>.
 
 ## Speech and privacy
 
