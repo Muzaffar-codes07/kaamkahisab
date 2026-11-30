@@ -16,4 +16,6 @@
 !scripts/**
 !config/
 !config/**
+!public/
+!public/**
 **/.env*
