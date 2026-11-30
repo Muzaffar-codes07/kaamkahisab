@@ -34,7 +34,10 @@ export function createCues(browser: CueBrowser = typeof window === "undefined" ?
       const Ctor = browser.AudioContext ?? browser.webkitAudioContext;
       if (!Ctor) return;
       context ??= new Ctor();
-      if (context.state === "suspended") void context.resume?.();
+      if (context.state === "suspended") {
+        const resumed = context.resume?.();
+        if (resumed) void resumed.catch(() => { /* audio may remain unavailable */ });
+      }
       const now = context.currentTime, osc = context.createOscillator(), gain = context.createGain();
       osc.type = "sine";
       osc.frequency.setValueAtTime(from, now);

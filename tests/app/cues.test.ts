@@ -33,6 +33,17 @@ describe("listening cues", () => {
     const broken = createCues({ AudioContext: class { constructor() { throw new Error("no audio"); } } as never, navigator: { vibrate: () => { throw new Error("no"); } } });
     expect(() => { broken.listenStart(); broken.listenStop(); }).not.toThrow();
   });
+  it("a rejected audio resume is contained and does not interrupt the cue call", async () => {
+    const audio = fakeAudio();
+    class SuspendedContext extends audio.Ctx {
+      state = "suspended";
+      resume() { return Promise.reject(new Error("audio unavailable")); }
+    }
+    const cues = createCues({ AudioContext: SuspendedContext });
+    expect(() => cues.listenStart()).not.toThrow();
+    await Promise.resolve();
+    expect(audio.tones).toEqual([{ from: 660, to: 880 }]);
+  });
   it("the runtime cues once when the mic opens and once when that turn ends", async () => {
     const listenStart = vi.fn(), listenStop = vi.fn();
     const speech = new FakeSpeech(); speech.outcome = "hold";
