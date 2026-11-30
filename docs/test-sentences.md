@@ -29,7 +29,9 @@ Run them once the core flow is on `main` (Sun 19:30 to 21:00). Before that, Muza
 | P21 | Saved batch 3 (20, ₹6, ₹40) | Batch teen mein pachaas rupaye aur mile | Draft adds ₹50 once: ₹90 received, ₹30 remaining; needs confirmation |
 | P22 | Saved batch 3 selected | Do piece reject hue | Draft rejected count 2; ₹80 remaining unchanged; needs confirmation |
 | P23 | No batch selected or named | Is batch ka kitna baaki hai | Asks which batch; never picks the latest |
-| P08 | App asked for the rate | Dedh rupaya | Rate ₹1.50 (150 paise) |
+| P08 | Say first: "Bees piece diye, kuch nahi mila"; the app asks for the rate | Dedh rupaya | Rate ₹1.50 (150 paise); read-back: 20 × ₹1.50 = ₹30, nothing received, ₹30 remaining |
+
+P08's setup changed on 30 Nov (#81). Runs before then started from "20 पीस दिए ₹40 मिले", where ₹40 is more than 20 × ₹1.50 = ₹30, so the app asked for the received amount again. Those rows in `test-log.md` stay as logged.
 
 ## Log template
 
