@@ -63,7 +63,7 @@ export function AppScreen({ view, actions, demo = false, inject = () => {}, desk
   const isDismissed = dismissed !== null && dismissed === view.captions;
   const { wf: rawWf, stock } = flowState(view);
   const wf = isDismissed && rawWf === "SAVED" && !stock ? "IDLE" : rawWf;
-  const active = view.listening || keypad !== null || wf !== "IDLE" || view.notice !== null || (!isDismissed && view.captions.length > 0);
+  const active = view.listening || keypad !== null || wf !== "IDLE" || view.notice !== null || (!isDismissed && view.captions.some((c) => c.replyId !== "intro"));
   const mode = desk ? "dock" : screen === "today" ? "home" : voiceOpen || active ? "overlay" : "hidden";
   const sticky = ["AWAITING_CONFIRM", "SAVE_FAILED", "UNVERIFIED", "SAVED"].includes(wf);
   useEffect(() => {

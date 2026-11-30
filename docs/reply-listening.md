@@ -1,6 +1,6 @@
 # Phone reply listening checklist (#29)
 
-Prepared from main ee02e6e on 30 Nov 2026. **Owner listening pass done on 30 Nov 2026 for the 27 rows in Round 2 scope (see Owner listening pass below); the other 70 rows are not in Round 2 scope and stay blank.** These are synthetic wording examples, not real-microphone attempts and not evidence for #19.
+Prepared from main ee02e6e on 30 Nov 2026. **Listening pass done on 30 Nov 2026 by Vedanshu for the 27 rows in Round 2 scope, and a caption check of the same 27 on the live app (see below); the other 70 rows are not in Round 2 scope and stay blank.** These are synthetic wording examples, not real-microphone attempts and not evidence for #19.
 
 Dynamic replies have infinitely many numeric combinations. This inventory covers every formatReply ID, its distinct sentence/clarification branches, missing-figure fallbacks, and each rupees wording form in src/speech-text/index.ts using concrete example figures. Numbers and captions below are generated from the source. Repeated source text used by several branches may occur more than once. Character counts count Unicode code points, including spaces and punctuation; they are not audio durations.
 
@@ -8,9 +8,9 @@ Listen on the Android phone with its hi-IN voice and app speech rate (0.9). Reco
 
 Use the listed app route when available. Cancel unconfirmed edits between scenarios and restore the specified saved batch. Several error/defensive branches have **no reliable direct phone UI path**. For those, hear the exact text using the same phone hi-IN TTS (for example a temporary diagnostic controlled from developer tools); record that playback method. The existing /speech-test.html speaks only its fixed P01 sentence and cannot play these rows as-is. No arbitrary-text player is claimed to exist in the deployed app. If this playback cannot be arranged, these rows remain pending and #29 cannot yet close.
 
-| Key | Call (reply ID, values / paise) | Exact text to hear | Phone route | Characters | Agreed | Owner verdict |
+| Key | Call (reply ID, values / paise) | Exact text to hear | Phone route | Characters | Agreed | Verdict |
 |---|---|---|---|---:|---|---|
-| intro | `["intro",{}]` | नमस्ते। बटन दबाकर बोलिए: कितने पीस दिए, हर पीस कितने रुपये का, और कितने रुपये मिले। | Open the app and hear its introduction. | 83 | no | ok |
+| intro | `["intro",{}]` | नमस्ते। बटन दबाकर बोलिए: कितने पीस दिए, हर पीस कितने रुपये का, और कितने रुपये मिले। | Never spoken. Since #78 it is shown as the caption when the app opens with no saved batches (see Findings after the listening pass). | 83 | no | ok |
 | replay_offer | `["replay_offer",{}]` | फिर से सुनना हो तो 'फिर से सुनाओ' बोलिए। | Playback: no reliable direct phone UI path; hear this exact row via hi-IN TTS. | 40 | no |  |
 | incoming_or_handed_over | `["incoming_or_handed_over",{}]` | ये पीस आपने वापस दिए, या आपको मिले? | Say: Bees piece aaye. | 35 | yes | ok |
 | incoming_not_supported | `["incoming_not_supported",{}]` | अभी सिर्फ़ आपके दिए हुए पीस का हिसाब लिखा जाता है। आए हुए पीस से कोई बैच नहीं बना। | After the incoming question, say the pieces came to you. | 82 | no | ok |
@@ -108,20 +108,61 @@ Use the listed app route when available. Cancel unconfirmed edits between scenar
 | money.-1 | `["rupees",-1]` | -1 पैसे | Playback: no reliable direct phone UI path; hear this exact row via hi-IN TTS. | 7 | no |  |
 | money.1.5 | `["rupees",1.5]` | 1.5 पैसे | Playback: no reliable direct phone UI path; hear this exact row via hi-IN TTS. | 8 | no |  |
 
-## Owner listening pass (30 Nov 2026)
+## Listening pass (30 Nov 2026)
 
-- **Who and where:** the owner (Muzaffar) listened on their Android phone. The phone-check page was opened on a laptop only to record the marks, so its report header (Windows Chrome, "Microsoft Kalpana - Hindi (India)", rate 0.9, 30 Nov 20:35 IST) describes the logging browser, not the voice heard. The phone's voice name was not captured.
-- **Scope:** 27 rows, the 26 with an app route plus `clarify.receivedPaise.invalid` (reached by P08's setup; see the 19:02:56 row in [`test-log.md`](test-log.md)). The owner chose this scope ("go with b").
-- **Result:** 27 marks: 23 ok and 4 unnatural, 0 long. The 4 unnatural marks are not judgements of those replies' text: each records that the owner tried to reach the reply in the app and got a different one, so these four replies were not shown to have been heard.
+- **Who and where:** Vedanshu marked the 27 rows on the phone-check page; the owner relayed the report. Its header shows Windows Chrome, "Microsoft Kalpana - Hindi (India)", rate 0.9, 30 Nov 20:35 IST, which is the browser the page ran in. Which device and voice the audio was heard on was not recorded.
+- **Scope:** 27 rows, the 26 with an app route plus `clarify.receivedPaise.invalid` (reached by P08's setup; see the 19:02:56 row in [`test-log.md`](test-log.md)). The owner chose this scope ("go with b"). `intro` was in it because the checklist gave it an app route, which turned out to be wrong at the time (see Findings after the listening pass); its "ok" judges the text as played on the page.
+- **Result:** 27 marks: 23 ok and 4 unnatural, 0 long. The 4 unnatural marks are not judgements of those replies' text: each note says the reply could not be reached in the app, so the mark records that attempt and not how the reply sounds.
 
-The four "unnatural" marks describe what the app did when the owner tried to reach the reply by speaking, not the reply's wording, so none is reworded. Each is logged as a finding:
+The four "unnatural" marks describe what the app did when the reply was tried by speaking, not the reply's wording, so none is reworded. Each is logged as a finding:
 
-| Key | Owner's note (verbatim) | What it shows |
+| Key | Note in the verdict report (verbatim) | What it shows |
 |---|---|---|
 | `not_understood` | it asked kitne pees diye | Recognition and parsing, not wording. The owner's screenshots show the app asking for the piece count after a correction with no read-back open (test log, 30 Nov 19:53) |
 | `cancelled` | i said 6 nahi 7 rupae i pasted the output and attached the img | Recognition, not wording. Chrome wrote "छे नहीं साथ रुपए" (साथ for saat); with no read-back open the app asked for the piece count (test log, 30 Nov 19:53) |
-| `readback.correct_rate` | Doesnt read out this reply at all , i dont think its identifying it attaching this img as well | Parsing in context, not wording. "बैच तीन का रेट ₹7" got the piece-count question (test log, 30 Nov 20:19). On its own, with no draft open, the parser reads it as a rate change on batch 3; the app's state at the time isn't visible. Separately, "…रेट सात रुपये कर दो" asks for the piece count because दो is read as a possible number (open finding, [`misheard.md`](misheard.md)) |
-| `readback.add_payment` | it aint identifying "batch" if batch comes then teen comes out as team in hindi  im attaching the img | Recognition, not wording. Chrome wrote बच for बैच, so the app said it didn't understand (test log, 30 Nov 20:21; also Vedanshu's 18:56–18:57 rows) |
+| `readback.correct_rate` | Doesnt read out this reply at all , i dont think its identifying it attaching this img as well | Parsing in context, not wording. "बैच तीन का रेट ₹7" got the piece-count question (test log, 30 Nov 20:19). On its own, with no draft open, the parser reads it as a rate change on batch 3; the app's state at the time isn't visible. Separately, "…रेट सात रुपये कर दो" asks for the piece count because दो is read as a possible number (fixed after the pass by #79; see [`misheard.md`](misheard.md)) |
+| `readback.add_payment` | it aint identifying "batch" if batch comes then teen comes out as team in hindi  im attaching the img | Recognition, not wording. Chrome wrote बच for बैच, so the app said it didn't understand (test log, 30 Nov 20:21; also Vedanshu's 18:56–18:57 rows). Since #80, बच followed by a batch number is read as बैच ([`misheard.md`](misheard.md)) |
+
+## Caption check on the live app (Vedanshu, 30 Nov 20:32–20:55 IST)
+
+Vedanshu spoke to the live app (built from 86295d0) on a CPH2661, Android 16, Chrome 158, and captured every on-screen caption and app state over USB debugging. The raw capture is [`evidence/2026-11-30-vedanshu-live-replies.jsonl`](evidence/2026-11-30-vedanshu-live-replies.jsonl). It records captions, not audio, so it shows what the app says, not how it sounds.
+
+**26 of 27 replies appeared, with the exact checklist text.** `intro` never appeared. `readback.correct_rate` and `readback.add_payment` both appeared (the payment after selecting batch 3 and saying "Pachaas rupaye aur mile"), so the four not-reached notes above are about recognition on those attempts, not replies the app can't give. The 19:02:59 IST entry in the earlier real-mic capture ([`evidence/2026-11-30-vedanshu-real-mic.jsonl`](evidence/2026-11-30-vedanshu-real-mic.jsonl)) also shows the P08 sequence: डेढ़ रुपया, then "मिली रकम सही नहीं लगी", then the ₹1.50 / ₹1.50 read-back.
+
+| Key | First seen (IST) |
+|---|---|
+| `intro` | never appeared |
+| `incoming_or_handed_over` | 20:36:28 |
+| `incoming_not_supported` | 20:36:38 |
+| `not_understood` | 20:37:10 |
+| `cancelled` | 20:38:00 |
+| `clarify.ratePaise.missing` | 20:37:22 |
+| `clarify.ratePaise.ambiguous` | 20:37:30 |
+| `clarify.receivedPaise.missing` | 20:38:45 |
+| `clarify.receivedPaise.invalid` | 20:39:48 |
+| `clarify.batch.missing` | 20:41:02 |
+| `clarify.correction_field` | 20:41:40 |
+| `basis.dozen` | 20:40:37 |
+| `readback.create` | 20:41:22 |
+| `readback.create.zero` | 20:39:01 |
+| `readback.create.high_rate` | 20:42:20 |
+| `readback.correct_rate` | 20:45:58 |
+| `readback.add_payment` | 20:49:26 |
+| `readback.set_rejected.2` | 20:46:23 |
+| `saved.remaining` | 20:44:41 |
+| `balance.full` | 20:45:45 |
+| `total.one` | 20:43:36 |
+| `total.many` | 20:44:48 |
+| `total.zero` | 20:54:45 |
+| `gross.full` | 20:45:10 |
+| `received.4000` | 20:45:10 |
+| `remaining.8000` | 20:45:10 |
+| `rejected.none` | 20:45:10 |
+
+## Findings after the listening pass
+
+- **Fixed (#78): `intro` was never shown.** At the time of the caption check, nothing in `src/app` or `src/workflow` emitted an `intro` reply. Now, when the app opens with no saved batches, the intro is shown as the caption and is not spoken; her first press of the talk button clears it. This is not on the live link (built from 86295d0).
+- **Fixed (#79): "…रेट सात रुपये कर दो" asked for the piece count.** "कर दो" is now read as "do it", not 2. See [`misheard.md`](misheard.md).
 
 ## Not in Round 2 scope
 

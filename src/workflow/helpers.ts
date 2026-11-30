@@ -2,7 +2,7 @@
 import type {
   Batch, BatchId, BatchValues, CalculationResult, ClarificationField, DraftFields, DraftValues,
   FrozenChange, ListBatchesResult, ReadBatchResult, Reply, ReplyId, ReplyValues, WorkflowDraft,
-  WorkflowEffect, WorkflowState,
+  ValidationIssue, WorkflowEffect, WorkflowState,
 } from "../contract";
 import { CREATE_REQUIRED } from "./model";
 import type { ControllerModel, ControllerTransition, WorkflowDeps } from "./model";
@@ -42,8 +42,7 @@ export function checkDraft(m: ControllerModel, deps: WorkflowDeps): ControllerTr
   if (missing) return ask(m, missing, "missing");
   const result = deps.calculate(withDefaults(draft.values));
   if (result.status === "INVALID") {
-    const issue = result.issues[0];
-    return ask(m, issue ? clarificationFor(issue.field) : "pieces", "invalid");
+    return askInvalid(m, result.issues, deps);
   }
   return readback(m, result);
 }
@@ -112,9 +111,29 @@ export function clearDraft(m: ControllerModel, state: WorkflowState): Controller
   };
 }
 
-export function ask(m: ControllerModel, field: ClarificationField, reason: "missing" | "ambiguous" | "invalid"): ControllerTransition {
+export function ask(
+  m: ControllerModel, field: ClarificationField, reason: "missing" | "ambiguous" | "invalid",
+  detail: { readonly issueCode?: string; readonly grossPaise?: number } = {},
+): ControllerTransition {
   const next: ControllerModel = { ...m, state: "DRAFT", requestedField: field, confirmationRevision: null };
-  return say(next, reply("clarify_field", { field, reason }));
+  return say(next, reply("clarify_field", { field, reason, ...detail }));
+}
+
+/** Explain this specific validation failure only when the unchanged batch's total is verified. */
+export function askInvalid(m: ControllerModel, issues: readonly ValidationIssue[], deps: WorkflowDeps): ControllerTransition {
+  const issue = issues[0];
+  const field = issue ? clarificationFor(issue.field) : "pieces";
+  if (issue?.code === "receipt_above_gross" && field === "receivedPaise" && m.draft) {
+    const received = m.draft.values.receivedPaise;
+    // Use the money module to validate the other figures and obtain its canonical gross.
+    // The neutral receipt exists only in this calculation; no draft or record is changed.
+    const total = deps.calculate(withDefaults({ ...m.draft.values, receivedPaise: 0 }));
+    if (total.status === "VALID" && typeof received === "number" && Number.isSafeInteger(received)
+      && received > total.totals.grossPaise) {
+      return ask(m, field, "invalid", { issueCode: issue.code, grossPaise: total.totals.grossPaise });
+    }
+  }
+  return ask(m, field, "invalid");
 }
 
 /** Rejected pieces default to 0 on a new batch: nothing reported means none recorded. */

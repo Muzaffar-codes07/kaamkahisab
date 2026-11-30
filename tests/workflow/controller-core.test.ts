@@ -92,7 +92,10 @@ describe("workflow: DRAFT guards", () => {
     const fx = h.send(create({ pieces: 20, ratePaise: 600, receivedPaise: 13000 }));
     expect(h.model.state).toBe("DRAFT");
     expect(fx.some((e) => e.type === "reply" && e.reply.replyId === "readback")).toBe(false);
-    expect(h.model.lastReply).toEqual({ replyId: "clarify_field", values: { field: "receivedPaise", reason: "invalid" } });
+    expect(h.model.lastReply).toEqual({
+      replyId: "clarify_field",
+      values: { field: "receivedPaise", reason: "invalid", issueCode: "receipt_above_gross", grossPaise: 12000 },
+    });
   });
 
   it("DRAFT: a per-dozen rate is not used; the rate is asked again", () => {

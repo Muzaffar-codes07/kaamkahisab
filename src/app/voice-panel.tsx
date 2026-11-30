@@ -96,7 +96,8 @@ export function VoicePanel(p: PanelProps) {
   const flow = flowState(view), stock = flow.stock;
   // A saved turn she closed with "ठीक है" shows the home again.
   const wf: Wf = p.dismissed && flow.wf === "SAVED" && !stock ? "IDLE" : flow.wf;
-  const m = view.model, draft = m.draft, captions = p.dismissed ? [] : view.captions, last = captions.at(-1);
+  // The opening intro on an empty start (#78) is a hint, not a turn: the design's home greeting covers it.
+  const m = view.model, draft = m.draft, captions = p.dismissed ? [] : view.captions.filter((c) => c.replyId !== "intro"), last = captions.at(-1);
   const batches: readonly Batch[] = view.batches?.status === "READABLE" ? view.batches.batches : [];
   // Read-back: the receipt lights up line by line as it is read (the design's highlight).
   const [hl, setHl] = useState<RowKey | null>(null);
