@@ -185,6 +185,12 @@ function onFinalTranscript(m: ControllerModel, t: { sessionId: string; segmentId
 // ── Parsed intents ───────────────────────────────────────────────────────────
 
 function onParsed(m: ControllerModel, r: ParseResult, deps: WorkflowDeps): ControllerTransition {
+  if (m.requestedField === "batch" && m.awaitingBatch !== null && r.kind === "query" && r.target?.kind === "spoken") {
+    // The parser uses query+spoken-target as a contract-safe carrier for a batch answer. Resume the
+    // original intent (query, explanation or amendment) instead of converting it into a new query.
+    const pending: TargetIntent = { ...m.awaitingBatch, target: r.target };
+    return onTargetIntent({ ...m, requestedField: null, awaitingBatch: null }, pending, deps);
+  }
   switch (r.kind) {
     case "draft":
       // With an amend open, a target-less answer or correction changes that same amendment.
@@ -340,21 +346,34 @@ function onTargetIntent(m: ControllerModel, r: TargetIntent, deps: WorkflowDeps)
 
 type Resolved = { readonly ok: true; readonly batch: Batch } | { readonly ok: false; readonly transition: ControllerTransition };
 
+/** Shared ordering for the visible batch list and spoken ordinals. */
+export function batchDisplayOrder(a: Batch, b: Batch): number {
+  return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+}
+
 function resolveBatch(m: ControllerModel, target: BatchTarget | null, r: TargetIntent, deps: WorkflowDeps): Resolved {
   let id: BatchId | null;
   if (target?.kind === "selected") id = target.batchId;
   else if (target?.kind === "spoken") {
     const ref = target.reference.trim().toLowerCase();
+    const ordinal = /^@ordinal:(\d+)$/.exec(ref);
     const list = readList(deps);
-    if (list.status !== "READABLE") return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
-    const hits = list.batches.filter((b) => b.id.toLowerCase() === ref);
-    const bad = list.unreadable.filter((u) => u.batchId?.toLowerCase() === ref);
-    // Unreadable records count as matches too: a reference is resolved only if it fits exactly one record.
-    if (hits.length === 0 && bad.length === 1) return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
-    if (hits.length + bad.length !== 1) {
-      return { ok: false, transition: askBatch(m, r, hits.length + bad.length === 0 ? "invalid" : "ambiguous") };
+    if (list.status !== "READABLE") return { ok: false, transition: unreadable(m, ordinal ? "" : ref, "unreadable", r) };
+    if (ordinal) {
+      const index = Number(ordinal[1]) - 1;
+      const batch = Number.isSafeInteger(index) && index >= 0 ? [...list.batches].sort(batchDisplayOrder)[index] : undefined;
+      if (!batch) return { ok: false, transition: askBatch(m, r, "invalid") };
+      id = batch.id;
+    } else {
+      const hits = list.batches.filter((b) => b.id.toLowerCase() === ref);
+      const bad = list.unreadable.filter((u) => u.batchId?.toLowerCase() === ref);
+      // Unreadable records count as matches too: a reference is resolved only if it fits exactly one record.
+      if (hits.length === 0 && bad.length === 1) return { ok: false, transition: unreadable(m, ref, "unreadable", r) };
+      if (hits.length + bad.length !== 1) {
+        return { ok: false, transition: askBatch(m, r, hits.length + bad.length === 0 ? "invalid" : "ambiguous") };
+      }
+      id = hits[0]!.id;
     }
-    id = hits[0]!.id;
   } else id = m.selectedBatchId;
   // No reference and no selection: ask, even when only one batch exists.
   if (id === null) return { ok: false, transition: askBatch(m, r, "missing") };

@@ -174,12 +174,23 @@ function editingDraft(context: ParseContext, words: string): boolean {
   return !classify(segments(tokens), false).newHandover;
 }
 
+/** Ordinal selection is only meaningful after the workflow explicitly asked which batch. */
+function secondBatchReference(tokens: readonly string[]): string | null {
+  const content = tokens.filter((word) => word !== "|" && tag(word) !== "FILLER_OK" && tag(word) !== "BATCH");
+  return content.length === 1 && ["dusra", "doosra", "dusri", "doosri", "dusre", "doosre", "second", "दूसरा", "दूसरी", "दूसरे"]
+    .includes(content[0]!) ? "@ordinal:2" : null;
+}
+
 function decide(words: string, context: ParseContext): ParseResult {
   const requested = context.requestedField;
   const tokens = tokenize(typeof words === "string" ? words : "");
   if (tokens.every((t) => t === "|")) {
     // Silence is never an answer: ask the same question again (P07).
     return isField(requested) || requested === "correction_field" ? clarify(requested, "missing", {}) : { kind: "not_understood" };
+  }
+  if (requested === "batch") {
+    const ordinal = secondBatchReference(tokens);
+    if (ordinal !== null) return { kind: "query", target: { kind: "spoken", reference: ordinal } };
   }
   const cmd = command(tokens, tokens.map((t) => tag(t)), context);
   if (cmd) return cmd;
@@ -192,6 +203,9 @@ function decide(words: string, context: ParseContext): ParseResult {
 
   const answering = isField(requested);
   const target: BatchTarget | null = c.target;
+  // The workflow keeps the pending query/amend intent; this query result carries only the spoken
+  // selection through the frozen ParseResult union. Lane A resumes the saved intent on that target.
+  if (requested === "batch" && target !== null) return { kind: "query", target };
   if (c.correction && hasValues(context.draft)) {
     // "chhe nahi saat, chaalis nahi pachaas": one change at a time, never a silent drop.
     if (c.items.length > 0) return clarify("correction_field", "ambiguous", context.draft);
@@ -256,8 +270,13 @@ function decide(words: string, context: ParseContext): ParseResult {
     return { kind: "unsupported_rate_basis", basis: c.basis, fields: rest };
   }
   if (leftover.length > 0) {
-    // "Teen" answering "which batch?": ParseContext doesn't carry the waiting intent, so only a
-    // tap can resume it. Saying "not understood" keeps that intent; any other reply could drop it.
+    // A bare number answers "which batch?". Lane A uses its saved intent and resolves this ID.
+    if (requested === "batch" && leftover.length === 1) {
+      const n = leftover[0]!;
+      if (!n.fractional && !n.ambiguous && !n.unsafe && !n.precision) {
+        return { kind: "query", target: { kind: "spoken", reference: String(n.hundredths / 100) } };
+      }
+    }
     if (requested === "batch" && Object.keys(fields).length === 0) return { kind: "not_understood" };
     // Asked "which value?": an unmarked number still doesn't say which, so ask again.
     if (requested === "correction_field") return clarify("correction_field", "ambiguous", context.draft);
