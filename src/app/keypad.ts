@@ -46,22 +46,22 @@ export function parseKeypad(values: KeypadValues, kind: WorkflowDraft["kind"] = 
   const fields: { pieces?: number; ratePaise?: number; receivedPaise?: number; rejectedCount?: number } = {};
   if (kind === "create") {
     const pieces = wholeCount(values.pieces);
-    if (pieces === null) return { ok: false, error: "Enter a whole piece count. Fractions and negative counts are not accepted." };
+    if (pieces === null) return { ok: false, error: "पीस पूरी संख्या में लिखिए, जैसे 20। आधा या माइनस नहीं चलेगा।" };
     fields.pieces = pieces;
   }
   if (kind === "create" || kind === "correct_rate") {
     const rate = rupeesToPaise(values.rate);
-    if (rate === null || rate <= 0) return { ok: false, error: "Enter a positive rate in rupees, with at most two decimal places." };
+    if (rate === null || rate <= 0) return { ok: false, error: "रेट रुपयों में लिखिए, जैसे 6 या 6.50। शून्य नहीं चलेगा।" };
     fields.ratePaise = rate;
   }
   if (kind === "create" || kind === "add_payment") {
     const received = rupeesToPaise(values.received);
-    if (received === null || (kind === "add_payment" && received <= 0)) return { ok: false, error: "Enter the amount received explicitly, with at most two decimal places." };
+    if (received === null || (kind === "add_payment" && received <= 0)) return { ok: false, error: kind === "add_payment" ? "और कितने मिले, रुपयों में लिखिए, जैसे 40।" : "मिले पैसे रुपयों में लिखिए, जैसे 40 (कुछ नहीं मिला तो 0)।" };
     fields.receivedPaise = received; // For an open payment amendment this replaces its delta.
   }
   if (kind === "set_rejected" || (kind === "create" && values.rejected.trim() !== "")) {
     const rejected = wholeCount(values.rejected);
-    if (rejected === null) return { ok: false, error: "Enter a whole rejected-piece count." };
+    if (rejected === null) return { ok: false, error: "रिजेक्ट पीस पूरी संख्या में लिखिए, जैसे 2 (कोई नहीं तो 0)।" };
     fields.rejectedCount = rejected;
   }
   return { ok: true, fields };

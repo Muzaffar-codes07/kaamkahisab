@@ -176,6 +176,9 @@ label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 .notice p { margin: 4px 0 0; }
 .notice.reduced { background: var(--bad-bg); color: var(--bad-text); }
 .error { margin: 0; color: var(--bad-text); font-weight: 600; }
+.error p { margin: 0; }
+.error details { margin-top: 0.25rem; font-weight: 400; font-size: 0.85rem; color: var(--muted, inherit); }
+.app header .brand { display: block; font-size: 0.8rem; font-weight: 400; opacity: 0.75; }
 [role="alert"] { margin: 0; color: var(--bad-text); font-weight: 600; }
 input[aria-invalid="true"] { border-color: var(--bad-text); }
 

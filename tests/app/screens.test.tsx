@@ -43,15 +43,26 @@ describe("screens: status banner", () => {
     expect(out).toContain(STATUS_TEXT[state].replace(/"/g, "&quot;"));
   });
 
-  it("status: 'Save ho gaya' appears only in SAVED", () => {
+  it("status: 'सेव हो गया' appears only in SAVED", () => {
     for (const state of ALL_STATES) {
-      expect(html(viewFor(state)).includes("Save ho gaya")).toBe(state === "SAVED");
+      expect(html(viewFor(state)).includes("सेव हो गया")).toBe(state === "SAVED");
     }
   });
 
   it("status: a known failure and an uncertain save read differently", () => {
-    expect(html(viewFor("SAVE_FAILED"))).toContain("Save nahi hua");
-    expect(html(viewFor("UNVERIFIED"))).toContain("Pakka nahi");
+    expect(html(viewFor("SAVE_FAILED"))).toContain("सेव नहीं हुआ");
+    expect(html(viewFor("UNVERIFIED"))).toContain("पक्का नहीं");
+  });
+});
+
+describe("screens: one script for the worker (#23)", () => {
+  it.each(ALL_STATES)("status: %s is written in Devanagari, with no Roman Hindi", (state) => {
+    expect(STATUS_TEXT[state]).toMatch(/[\u0900-\u097F]/);
+    expect(STATUS_TEXT[state]).not.toMatch(/[A-Za-z]/);
+  });
+  it("the idle screen has no Roman-Hindi labels left", () => {
+    const out = html(viewFor("IDLE")).replace(/<[^>]*>/g, " ");
+    for (const roman of ["Dabaa", "boliye", "Haan", "Dobara", "Rehne", "Aapki", "Sun rahe"]) expect(out).not.toContain(roman);
   });
 });
 
@@ -88,27 +99,27 @@ describe("screens: captions and what was heard", () => {
 
 describe("screens: talk button and consent controls", () => {
   it.each(["READBACK", "SAVING", "UNVERIFIED"] as const)("mic: the talk button is disabled in %s", (state) => {
-    expect(button(html(viewFor(state)), "Dabaa kar boliye")).toContain("disabled");
+    expect(button(html(viewFor(state)), "दबाकर बोलिए")).toContain("disabled");
   });
 
   it("mic: the talk button is disabled while the app is speaking, and pressed while listening", () => {
-    expect(button(html(viewFor("IDLE", { speaking: true })), "Dabaa kar boliye")).toContain("disabled");
+    expect(button(html(viewFor("IDLE", { speaking: true })), "दबाकर बोलिए")).toContain("disabled");
     expect(html(viewFor("LISTENING", { listening: true }))).toContain('aria-pressed="true"');
   });
 
   it("consent: the on-screen 'Haan' is enabled only for a completed current read-back", () => {
     const ready = viewFor("AWAITING_CONFIRM", {}, { draft: DRAFT, draftRevision: 2, confirmationRevision: 2 });
     const stale = viewFor("AWAITING_CONFIRM", {}, { draft: DRAFT, draftRevision: 3, confirmationRevision: 2 });
-    expect(button(html(ready), "Haan, sahi hai")).not.toContain("disabled");
-    expect(button(html(stale), "Haan, sahi hai")).toContain("disabled");
-    expect(button(html(viewFor("READBACK", {}, { draft: DRAFT })), "Haan, sahi hai")).toContain("disabled");
+    expect(button(html(ready), "हाँ, सही है")).not.toContain("disabled");
+    expect(button(html(stale), "हाँ, सही है")).toContain("disabled");
+    expect(button(html(viewFor("READBACK", {}, { draft: DRAFT })), "हाँ, सही है")).toContain("disabled");
   });
 
   it("privacy: the notice covers outgoing audio, network-voice replies and local-only storage", () => {
     const out = html(viewFor("IDLE"));
-    expect(out).toContain("speech service");
-    expect(out).toContain("network voice");
-    expect(out).toContain("sirf is phone ke browser");
+    expect(out).toContain("स्पीच सर्विस");
+    expect(out).toContain("नेटवर्क वॉइस");
+    expect(out).toContain("सिर्फ़ इस फ़ोन के ब्राउज़र");
   });
 });
 

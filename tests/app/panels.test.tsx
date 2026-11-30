@@ -2,7 +2,7 @@ import { isValidElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { AppActions, AppView, Caption } from "../../src/app/runtime";
-import { BatchActions, BatchList, Explanation, FigureSummary, Keypad, KeypadForm, Readiness, Simulations } from "../../src/app/panels";
+import { BatchActions, BatchList, errorText, Explanation, FigureSummary, Keypad, KeypadForm, Readiness, Simulations } from "../../src/app/panels";
 import { formatPaise, initialKeypad, parseKeypad, rupeesToPaise, wholeCount } from "../../src/app/keypad";
 import { makeRuntime } from "./fakes";
 import { P01, fakeDeps, savedBatch } from "../workflow/fakes";
@@ -38,6 +38,14 @@ describe("app keypad: exact amounts and explicit input", () => {
     expect(parseKeypad({ ...fields, received: "" }).ok).toBe(false);
     expect(parseKeypad({ ...fields, received: "0" })).toEqual({ ok: true, fields: { pieces: 20, ratePaise: 600, receivedPaise: 0 } });
   });
+  it("keypad errors are in Hindi and say what to type, with an example", () => {
+    const error = (r: ReturnType<typeof parseKeypad>) => (r.ok ? "" : r.error);
+    expect(error(parseKeypad({ ...fields, pieces: "2.5" }))).toContain("जैसे 20");
+    expect(error(parseKeypad({ ...fields, rate: "0" }))).toContain("जैसे 6");
+    expect(error(parseKeypad({ ...fields, received: "" }))).toContain("कुछ नहीं मिला तो 0");
+    expect(error(parseKeypad({ ...fields, received: "0" }, "add_payment"))).toContain("और कितने मिले");
+    expect(error(parseKeypad({ ...fields, rejected: "x" }, "set_rejected"))).toContain("जैसे 2");
+  });
   it("amendment input contains only the amended field; payment input is its replacement delta", () => {
     expect(parseKeypad(fields, "correct_rate")).toEqual({ ok: true, fields: { ratePaise: 600 } });
     expect(parseKeypad(fields, "add_payment")).toEqual({ ok: true, fields: { receivedPaise: 4000 } });
@@ -56,8 +64,8 @@ describe("app keypad: exact amounts and explicit input", () => {
   it("the pure form has labels, correct input modes and a read-back submit, not a save button", () => {
     const out = renderToString(<KeypadForm values={fields} kind="create" disabled={false} error={null} onChange={noop} onSubmit={noop} />);
     expect(out).toContain('for="keypad-rate"'); expect(out).toContain('inputMode="decimal"');
-    expect(out).toContain('inputMode="numeric"'); expect(out).toContain("Read back typed figures");
-    expect(out).toContain("explicit confirmation");
+    expect(out).toContain('inputMode="numeric"'); expect(out).toContain("पढ़कर सुनाइए");
+    expect(out).toContain("“हाँ” कहने पर ही सेव होगा");
   });
   it("form submission prevents navigation and is refused while disabled", () => {
     const submit = vi.fn(), prevent = vi.fn();
@@ -68,7 +76,7 @@ describe("app keypad: exact amounts and explicit input", () => {
     expect(submit).toHaveBeenCalledOnce(); expect(prevent).toHaveBeenCalledTimes(2);
   });
   it("keypad rendering makes the typed source and confirmation requirement visible", () => {
-    expect(renderToString(<Keypad view={view()} actions={actions} />)).toContain("Typed input is marked as typed");
+    expect(renderToString(<Keypad view={view()} actions={actions} />)).toContain("टाइप किया हिसाब भी पढ़कर सुनाया जाएगा");
   });
 });
 
@@ -76,7 +84,7 @@ describe("app panels: batches and explicit actions", () => {
   it("one readable batch is not auto-selected; clicking it is an explicit selection", () => {
     const selectBatch = vi.fn(), v = view({ batches: { status: "READABLE", batches: [batch], unreadable: [] } });
     const panel = BatchList({ view: v, actions: { selectBatch } }); const out = renderToString(panel);
-    expect(out).toContain("No batch selected"); expect(out).toContain('aria-pressed="false"');
+    expect(out).toContain("कोई बैच नहीं चुना"); expect(out).toContain('aria-pressed="false"');
     expect(selectBatch).not.toHaveBeenCalled();
     const button = nodes(panel).find(n => n.type === "button")!; (button.props.onClick as () => void)();
     expect(selectBatch).toHaveBeenCalledWith("3");
@@ -89,7 +97,7 @@ describe("app panels: batches and explicit actions", () => {
   });
   it("unreadable records remain visible without a balance or selection button", () => {
     const out = renderToString(<BatchList view={view({ batches: { status: "READABLE", batches: [], unreadable: [{ key: "kkh.batch.7", batchId: "7", reason: "corrupt" }] } })} actions={actions} />);
-    expect(out.replace(/<!--.*?-->/g, "")).toContain("Batch 7 — unreadable"); expect(out).toContain("Kept in storage"); expect(out).not.toContain("<button");
+    expect(out.replace(/<!--.*?-->/g, "")).toContain("बैच 7 — पढ़ा नहीं जा सका"); expect(out).toContain("रिकॉर्ड मिटाया नहीं गया"); expect(out).not.toContain("<button");
     expect(out).not.toContain("₹0");
   });
   it("unresolved writes disable batch changes and lock simulation settings", () => {
@@ -98,7 +106,7 @@ describe("app panels: batches and explicit actions", () => {
     } });
     expect(renderToString(<BatchList view={v} actions={actions} />)).toContain("disabled");
     expect(renderToString(<Simulations view={v} actions={actions} />)).toContain("<fieldset disabled");
-    expect(renderToString(<BatchActions view={v} actions={actions} />)).toContain("Check pending save");
+    expect(renderToString(<BatchActions view={v} actions={actions} />)).toContain("सेव हुआ या नहीं, जाँचिए");
   });
   it("simulation labels cannot be mistaken for actual payment or normal save behavior", () => {
     const setSimulation = vi.fn(), panel = Simulations({ view: view(), actions: { setSimulation } });
@@ -124,25 +132,25 @@ describe("app panels: canonical explanations and readiness", () => {
       caption("rejected_count", { batchId: "3", rejectedCount: 2 })];
     const v = view({ captions, model: { ...view().model, state: "DRAFT", draft: { kind: "correct_rate", target: { kind: "selected", batchId: "3" }, baseRevision: 1, values: { ...P01, ratePaise: 700 }, paymentDeltaPaise: null } } });
     const out = renderToString(<Explanation view={v} />);
-    expect(out).toContain("20 × ₹6 = ₹120"); expect(out).toContain("Remaining: ₹80"); expect(out).toContain("no money deducted");
+    expect(out).toContain("20 × ₹6 = ₹120"); expect(out).toContain("बाकी: ₹80"); expect(out).toContain("रिजेक्ट: 2 पीस (पैसे नहीं कटे)");
     expect(out).not.toContain("₹100");
   });
   it("read-back figures are visibly an unsaved draft, not a verified receipt", () => {
     const out = renderToString(<FigureSummary view={view({ captions: [caption("readback", { ...P01, remainingPaise: 8000 })] })} />);
-    expect(out).toContain("Draft — not saved"); expect(out).toContain("₹80"); expect(out).not.toContain("Verified saved batch");
+    expect(out).toContain("अभी सेव नहीं हुआ"); expect(out).toContain("₹80"); expect(out).not.toContain("सेव हो गया");
   });
   it("developer figures remain explicitly a preview", () => {
     const c = { ...caption("readback", P01), developerFallback: true };
-    expect(renderToString(<FigureSummary view={view({ captions: [c] })} />)).toContain("not a completed read-back");
+    expect(renderToString(<FigureSummary view={view({ captions: [c] })} />)).toContain("डेवलपर झलक");
   });
   it("not-ready display does not assert nothing was saved for an uncertain operation", () => {
     const out = renderToString(<Readiness view={view({ notReady: ["store"] })} />);
-    expect(out).toContain("Record storage"); expect(out).toContain("Check the save status above"); expect(out).not.toContain("No record was saved");
+    expect(out).toContain("हिसाब सहेजना"); expect(out).toContain("सेव हुआ या नहीं, ऊपर देखिए"); expect(out).not.toContain("सेव नहीं हुआ");
   });
   it("reduced banner appears only while explicit caption confirmation is pending", () => {
     const v = view({ reducedFunction: true, model: { ...view().model, state: "AWAITING_CONFIRM" } });
-    expect(renderToString(<Readiness view={v} />)).toContain("Caption confirmation");
-    expect(renderToString(<Readiness view={{ ...v, model: { ...v.model, state: "IDLE" } }} />)).not.toContain("Caption confirmation");
+    expect(renderToString(<Readiness view={v} />)).toContain("पढ़कर पक्का कीजिए");
+    expect(renderToString(<Readiness view={{ ...v, model: { ...v.model, state: "IDLE" } }} />)).not.toContain("पढ़कर पक्का कीजिए");
   });
   it("an external clear removes old explanation/receipt figures and cancels stale output", async () => {
     const deps = fakeDeps(); deps.store.seed(batch); let change = () => {};
@@ -170,6 +178,26 @@ describe("app page focus: a held mic cannot outlive focus", () => {
   });
 });
 
+describe("app panels: plain-Hindi errors (#23)", () => {
+  it.each([
+    ["Recognition: not-allowed", "माइक की इजाज़त नहीं मिली"],
+    ["Recognition: network", "इंटरनेट चाहिए"],
+    ["Recognition: audio-capture", "माइक नहीं मिला"],
+    ["Recognition: no-speech", "कुछ सुनाई नहीं दिया"],
+    ["Speech recognition unavailable", "Chrome में खोलिए"],
+    ["Requested hi-IN voice unavailable", "हिंदी आवाज़ नहीं मिली"],
+    ["Synthesis: synthesis-failed", "ऊपर लिखा जवाब पढ़िए"],
+    ["boom", "कुछ गड़बड़ हुई"],
+  ])("%s → %s", (raw, expected) => {
+    expect(errorText(raw)).toContain(expected);
+  });
+  it("she reads the Hindi message; the technical text is folded away for support", () => {
+    const out = renderToString(<Readiness view={view({ lastError: "Recognition: network" })} />);
+    expect(out).toContain("इंटरनेट चाहिए"); expect(out).toContain("<details>"); expect(out).toContain("Recognition: network");
+    expect(out.indexOf("इंटरनेट चाहिए")).toBeLessThan(out.indexOf("<details>"));
+  });
+});
+
 describe("app panels: the hisaab at a glance", () => {
   const older = { ...savedBatch("1", { pieces: 10, rejectedCount: 0, ratePaise: 500, receivedPaise: 2000, source: "voice" }), createdAt: "2026-11-27T09:00:00.000Z" };
   const newer = { ...savedBatch("2", { ...P01, rejectedCount: 0, source: "voice" }), createdAt: "2026-11-29T09:00:00.000Z" };
@@ -178,7 +206,7 @@ describe("app panels: the hisaab at a glance", () => {
     expect(out).toContain("₹30 बाकी"); // 10 × ₹5 − ₹20
     expect(out).toContain("₹80 बाकी"); // 20 × ₹6 − ₹40
     expect(out).toContain("कुल बाकी"); expect(out).toContain("₹110"); expect(out).toContain("2 बैच");
-    expect(out.indexOf("Batch 2")).toBeLessThan(out.indexOf("Batch 1")); // newest first
+    expect(out.indexOf("बैच 2")).toBeLessThan(out.indexOf("बैच 1")); // newest first
   });
   it("a batch whose figures don't calculate shows no balance and is left out of the total", () => {
     const broken = { ...savedBatch("9", { pieces: 1, rejectedCount: 0, ratePaise: 100, receivedPaise: 500, source: "voice" }) };

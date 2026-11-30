@@ -19,7 +19,7 @@ export function AppScreen({ view, actions, demo = false }: { readonly view: AppV
   return (
     <main className="app">
       <header>
-        <h1>KaamKaHisab</h1>
+        <h1>काम का हिसाब <span className="brand" lang="en">KaamKaHisab</span></h1>
       </header>
       <StatusBanner view={view} />
       <Captions captions={view.captions} />
